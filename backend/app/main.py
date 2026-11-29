@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.formparsers import MultiPartParser
 
@@ -59,7 +60,18 @@ async def lifespan(app: FastAPI):
     app.state.model = None
 
 
+def add_cors(app: FastAPI, origins: str) -> None:
+    """CORS for a frontend on another origin (e.g. the deployed site): `origins` is CORS_ORIGINS, comma-separated.
+    Empty (the default, and local dev, where Vite proxies /api) adds nothing."""
+    allowed = [o.strip() for o in origins.split(",") if o.strip()]
+    if allowed:
+        app.add_middleware(
+            CORSMiddleware, allow_origins=allowed, allow_methods=["GET", "POST"], allow_headers=["Content-Type"]
+        )
+
+
 app = FastAPI(title="PathCite API", lifespan=lifespan)
+add_cors(app, get_settings().cors_origins)
 register_error_handlers(app)
 app.include_router(transcripts_router)
 app.include_router(triage_router)

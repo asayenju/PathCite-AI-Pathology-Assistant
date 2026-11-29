@@ -37,7 +37,7 @@ python -m evals.search.run [--golden PATH] [--limit N] [--variants ...] [--refre
 
 Frontend (from `frontend/`):
 ```
-npm run dev          # :5173, proxies /api/* to localhost:8000 (prefix stripped; backend has no CORS)
+npm run dev          # :5173, proxies /api/* to localhost:8000 (prefix stripped; CORS only for origins in `CORS_ORIGINS`, empty by default)
 npm test             # vitest; single file: npx vitest run src/lib/api.test.ts
 npm run type-check
 npm run build        # type-check + production build
@@ -62,4 +62,5 @@ npm run build        # type-check + production build
 - The model has no "not tissue" class and its softmax is uncalibrated. The current weights are v2 (colour jitter + label smoothing; the earlier baseline is in git history). Notebook results: 95.9% on half of the external NCT-CRC test set, 94% on the 72 bundled JPEG samples, but only 65% on the Kather `dpdl-benchmark` set (domain shift in stain colour and tile scale; the baseline got 15% there, and ~8% in the old API smoke test). A temperature fitted on in-domain data makes v2 overconfident on Kather, so none is applied. Don't present confidence as probability of correctness; the UI calls it "model score".
 - Plain `shadcn-vue@latest` crashes on Node 20; components in `src/components/ui/` were added with CLI 2.4.3. TS 6: no `baseUrl`, use `paths` only.
 - `backend/.cache/` (HF smoke images), `.venv/`, `reports/` are gitignored.
+- Deployed on Railway (US East): Postgres + pgvector and the backend from `backend/Dockerfile`; `frontend/.env.production` sets `VITE_API_BASE` to the backend URL. See `backend/README.md` → Deploy.
 - Not built yet: Azure storage, auth, batch upload, dark mode, confidence calibration / OOD detection.
