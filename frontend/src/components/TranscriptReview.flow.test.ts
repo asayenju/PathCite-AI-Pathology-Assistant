@@ -187,8 +187,11 @@ function routeFetch() {
 
 type W = ReturnType<typeof mount>
 const byText = (w: W, text: string) => w.findAll('button').find((b) => b.text() === text)
-const sampleButton = (w: W, title: string) =>
-  w.findAll('[data-testid="transcript-folders"] button').find((b) => b.text().includes(title))!
+/** The sample's button, after expanding every collapsed folder (only the first folder starts open). */
+const sampleButton = async (w: W, title: string) => {
+  for (const toggle of w.findAll('[data-testid="transcript-folders"] button[aria-expanded="false"]')) await toggle.trigger('click')
+  return w.findAll('[data-testid="transcript-folders"] button').find((b) => b.text().includes(title))!
+}
 const reviewButton = (w: W) => w.find('[data-testid="review-button"]')
 const card = (w: W, id: string) => w.find(`[id="comment-${id}"]`)
 const mark = (w: W, id: string) => w.find(`[data-anchor-for="${id}"]`)
@@ -200,7 +203,7 @@ let wrapper: W | null = null
 async function mountWithSample(title: string) {
   routeFetch()
   wrapper = mount(TranscriptDrop, { props: { manifest }, attachTo: document.body })
-  await sampleButton(wrapper, title).trigger('click')
+  await (await sampleButton(wrapper, title)).trigger('click')
   await flushPromises()
   return wrapper
 }
@@ -379,7 +382,7 @@ describe('Transcripts view: Jev review availability', () => {
       await folder.trigger('click')
     }
     for (const item of items) {
-      await sampleButton(w, item.title).trigger('click')
+      await (await sampleButton(w, item.title)).trigger('click')
       await flushPromises()
       expect(reviewButton(w).attributes('disabled'), item.id).toBeUndefined()
     }
@@ -731,7 +734,7 @@ describe('Transcripts view: Jev review', () => {
     await settle()
     expect(lastCall().cancelled).toBe(true)
     expect(w.find('[data-testid="review-header"]').exists()).toBe(false)
-    await sampleButton(w, crc.title).trigger('click')
+    await (await sampleButton(w, crc.title)).trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="review-header"]').exists()).toBe(false)
     expect(reviewButton(w).text()).toBe('Review with agent')
@@ -741,7 +744,7 @@ describe('Transcripts view: Jev review', () => {
     const w = await mountWithSample(crc.title)
     await startReview(w)
     await runToEnd()
-    await sampleButton(w, other.title).trigger('click')
+    await (await sampleButton(w, other.title)).trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="review-header"]').exists()).toBe(false)
     expect(w.find('[data-testid="review-scroll"]').exists()).toBe(false)
