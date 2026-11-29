@@ -5,6 +5,8 @@
 .env
 .env.*
 !.env.example
+# The production API URL is public, not a secret.
+!frontend/.env.production
 
 # Agent worktrees
 .claude/worktrees/
