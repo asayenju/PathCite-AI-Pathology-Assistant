@@ -123,7 +123,7 @@ function submit() {
     <template v-if="!correcting">
       <p v-if="pending" role="status" class="flex items-center gap-1.5 text-sm text-quiet" data-testid="correction-pending">
         <LoaderCircle class="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
-        Checking the correction…
+        Checking your correction…
       </p>
       <p v-else-if="comment.correctionError" role="alert" class="text-sm text-eosin" data-testid="correction-error">
         {{ comment.correctionError }}

@@ -130,10 +130,11 @@ export interface ReviewExport {
     check_status: CheckStatus | null
     /** The checker's verdict, issue, suggestion, review flags, sources and model ids; null unless checked. */
     check: ExportedCheck | null
-    /** Luna's suggestion for a transcription comment: its text, changed flag and reason; null without one. */
+    /** Luna's suggestion for a transcription comment: its text, changed flag, reason and model; null without one. */
     luna_suggestion: string | null
     luna_suggestion_changed: boolean | null
     luna_suggestion_reason: string | null
+    luna_suggestion_model: string | null
     /** Whether the correction was Luna's suggestion or typed by the person; null without a correction. */
     correction_source: 'luna' | 'user' | null
   }[]
@@ -478,6 +479,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     runController?.abort()
     runController = null
     abortChecks(true)
+    // Suggestions, like corrections, are deliberately not aborted: only reset/start/unmount (abortAll) abort them.
     currentTurnId.value = null
     status.value = 'stopped'
   }
@@ -709,6 +711,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
           luna_suggestion: c.lunaSuggestion?.text ?? null,
           luna_suggestion_changed: c.lunaSuggestion?.changed ?? null,
           luna_suggestion_reason: c.lunaSuggestion?.reason ?? null,
+          luna_suggestion_model: c.lunaSuggestion?.model ?? null,
           correction_source: c.correctionSource,
         })),
       },

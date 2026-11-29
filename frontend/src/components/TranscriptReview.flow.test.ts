@@ -80,6 +80,8 @@ let triageCalls: TriageCall[] = []
 /** How /triage/span answers; a test can swap in a deferred or an error. */
 let spanAnswer: (body: { text: string; previous_doctor_turns: string[] }) => Promise<Response>
 let triageStatus: { status: number; code: string } | null = null
+/** How /triage/suggest answers; null (the default) fails like a network error, so cards show "No suggestion available". */
+let suggestAnswer: (() => Promise<Response>) | null = null
 
 /** How long the fake /check takes, so the Checking… state is visible between steps. */
 const CHECK_DELAY_MS = 600
@@ -169,6 +171,7 @@ function routeFetch() {
       return triageResponse(JSON.parse(init!.body as string))
     }
     if (url === '/api/triage/span') return spanAnswer(JSON.parse(init!.body as string))
+    if (url === '/api/triage/suggest' && suggestAnswer) return suggestAnswer()
     if (url === '/api/check') {
       checkCalls.push(JSON.parse(init!.body as string))
       return checkResponse(init!.signal)
@@ -257,6 +260,7 @@ beforeEach(() => {
   checkCalls = []
   triageStatus = null
   spanAnswer = async () => jsonResponse({ kind: 'claim', p_claim: 0.8 })
+  suggestAnswer = null
 })
 
 afterEach(() => {
@@ -605,6 +609,39 @@ describe('Transcripts view: Jev review', () => {
     expect(c.get('[data-testid="correction-submit"]').attributes('disabled')).toBeUndefined()
     expect(c.get('[data-testid="transcription-yes"]').attributes('disabled')).toBeUndefined()
     expect(document.activeElement).toBe(input.element)
+  })
+
+  it('a failed Use suggestion shows the error and puts focus back on Use suggestion', async () => {
+    suggestAnswer = async () =>
+      jsonResponse({
+        suggestion: 'The growth in your sigmoid colon is an adenocarcinoma.',
+        changed: true,
+        reason: 'colin → colon',
+        model: 'gpt-6-luna',
+      })
+    let answer!: (r: Response) => void
+    spanAnswer = () => new Promise((resolve) => (answer = resolve))
+    const w = await mountWithSample(crc.title)
+    await startReview(w)
+    await runToEnd()
+    await settle()
+    await open(w, COLIN_ID)
+    const use = card(w, COLIN_ID).get('[data-testid="transcription-use-suggestion"]')
+    // Browsers drop focus to <body> when the focused button becomes disabled (pending); jsdom neither does that nor
+    // blurs a disabled element, so start the click with focus already on <body>.
+    ;(use.element as HTMLElement).focus()
+    ;(use.element as HTMLElement).blur()
+    expect(document.activeElement).toBe(document.body)
+    await use.trigger('click')
+    await settle()
+    expect(use.attributes('disabled')).toBeDefined()
+    answer(jsonResponse({ detail: 'x', code: 'triage_upstream_error' }, 502))
+    await settle()
+    const c = card(w, COLIN_ID)
+    expect(c.get('[data-testid="correction-error"]').text()).toBe(messageFor('triage_upstream_error'))
+    const retry = c.get('[data-testid="transcription-use-suggestion"]')
+    expect(retry.attributes('disabled')).toBeUndefined()
+    expect(document.activeElement).toBe(retry.element)
   })
 
   it('header Previous/Next move across claims and open transcription checks in transcript order', async () => {

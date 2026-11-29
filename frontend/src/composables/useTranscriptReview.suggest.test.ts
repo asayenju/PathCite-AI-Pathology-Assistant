@@ -290,6 +290,7 @@ describe('useTranscriptReview Luna suggestions', () => {
       luna_suggestion: SUGGESTION.text,
       luna_suggestion_changed: true,
       luna_suggestion_reason: 'colin → colon',
+      luna_suggestion_model: 'gpt-6-luna',
       correction_source: 'luna',
     })
     for (const id of ['y', 'c'])
@@ -297,6 +298,7 @@ describe('useTranscriptReview Luna suggestions', () => {
         luna_suggestion: null,
         luna_suggestion_changed: null,
         luna_suggestion_reason: null,
+        luna_suggestion_model: null,
         correction_source: null,
       })
   })
