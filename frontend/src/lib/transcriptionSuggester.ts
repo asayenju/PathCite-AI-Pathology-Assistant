@@ -1,4 +1,5 @@
 import { API_BASE, PredictError, errorFromResponse, messageFor } from '@/lib/api'
+import { createLimiter, isAbort } from '@/lib/limiter'
 
 /** How many POST /triage/suggest requests run at once; the rest wait in a queue. */
 export const MAX_CONCURRENT_SUGGESTIONS = 4
@@ -7,7 +8,7 @@ export const SUGGEST_RESPONSE_ERROR_MESSAGE = "Luna's suggestion couldn't be rea
 
 /** Luna's guess at what was said in a sentence Jev flagged as a possible transcription error. */
 export interface TranscriptionSuggestion {
-  /** The suggested sentence; equals the quote when `changed` is false. */
+  /** The suggested sentence. The server's contract: it equals the quote when `changed` is false (not checked here). */
   text: string
   changed: boolean
   reason: string
@@ -20,7 +21,6 @@ export type TranscriptionSuggester = (
 ) => Promise<TranscriptionSuggestion>
 
 const abortError = () => new DOMException('The suggestion was aborted.', 'AbortError')
-const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** The suggestion in a /triage/suggest body (`suggestion` becomes `text`), or null if it doesn't have that shape. */
@@ -29,48 +29,6 @@ export function parseSuggestion(v: unknown): TranscriptionSuggestion | null {
   if (typeof v.suggestion !== 'string' || typeof v.changed !== 'boolean') return null
   if (typeof v.reason !== 'string' || typeof v.model !== 'string') return null
   return { text: v.suggestion, changed: v.changed, reason: v.reason, model: v.model }
-}
-
-/**
- * Runs at most `max` tasks at once, first come first served. A queued task whose signal aborts is dropped from the
- * queue and rejects at once with an AbortError, without ever starting; a running task frees its slot when it
- * settles, however it settles. (Same limiter as lib/claimChecker.ts.)
- */
-function createLimiter(max: number) {
-  let active = 0
-  const queue: (() => void)[] = []
-
-  const pump = () => {
-    while (active < max && queue.length) queue.shift()!()
-  }
-
-  return function run<T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      if (signal.aborted) return reject(abortError())
-      const onAbort = () => {
-        const at = queue.indexOf(begin)
-        if (at >= 0) queue.splice(at, 1)
-        reject(abortError())
-      }
-      function begin() {
-        signal.removeEventListener('abort', onAbort)
-        active++
-        let pending: Promise<T>
-        try {
-          pending = task()
-        } catch (error) {
-          pending = Promise.reject(error)
-        }
-        pending.then(resolve, reject).finally(() => {
-          active--
-          pump()
-        })
-      }
-      signal.addEventListener('abort', onAbort, { once: true })
-      queue.push(begin)
-      pump()
-    })
-  }
 }
 
 async function postSuggest(
@@ -115,7 +73,7 @@ export function createHttpSuggester({
   fetchImpl,
   maxInFlight = MAX_CONCURRENT_SUGGESTIONS,
 }: { fetchImpl?: typeof fetch; maxInFlight?: number } = {}): TranscriptionSuggester {
-  const limit = createLimiter(maxInFlight)
+  const limit = createLimiter(maxInFlight, abortError)
   const doFetch: typeof fetch = fetchImpl ?? ((input, init) => fetch(input, init))
   return (req, signal) => limit(() => postSuggest(req, signal, doFetch), signal)
 }
