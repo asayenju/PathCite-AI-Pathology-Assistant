@@ -14,8 +14,9 @@ import type { ReviewVerdict } from '@/types'
  *
  * Jev triage cards (docs/PRD-jev-triage.md): a claim shows its check state in a polite live region ("Checking…",
  * then the check verdict, "Not fact-checked" if stopped, or the error) and what it was checked as after a
- * correction; a transcription card asks "Is this correct?" and, once answered as small talk, collapses to "Not a
- * claim" with the correction if any.
+ * correction; a transcription card asks "Is this correct?" and, once answered as small talk, collapses to
+ * "✓ Corrected to “…” · Not a claim" or "✓ Confirmed as transcribed · Not a claim"; its `actions` slot then holds
+ * Undo instead of Reopen (CommentActions).
  *
  * A checked claim (docs/PRD-rag-checker.md) takes the check verdict's label, icon and colour (`data-verdict` stays
  * `claim`; `data-check-verdict` has the check verdict), shows the checker's issue and suggestion, a "Needs your
@@ -66,9 +67,11 @@ const orphan = computed(() => props.comment.start === null)
 const isTranscription = computed(() => props.comment.verdict === 'transcription')
 /** A transcription card the doctor has answered (Yes, or a correction that went through). */
 const answered = computed(() => isTranscription.value && props.comment.confirmed !== null)
-const statusLabel = computed(() => {
-  if (props.comment.status === 'disagreed') return 'Disagreed'
-  return answered.value ? 'Not a claim' : 'Resolved'
+const statusLabel = computed(() => (props.comment.status === 'disagreed' ? 'Disagreed' : 'Resolved'))
+/** What the doctor's answer did, on an answered transcription card. */
+const answeredText = computed(() => {
+  const head = props.comment.correction ? `✓ Corrected to “${props.comment.correction}”` : '✓ Confirmed as transcribed'
+  return `${head} · Not a claim`
 })
 const checkText = computed(() => {
   const status = props.comment.checkStatus
@@ -111,15 +114,14 @@ function activate() {
         <span class="sr-only">{{ verdict.label }}:</span>
         <span class="min-w-0 flex-1 truncate">“{{ comment.quote }}”</span>
         <span
+          v-if="!answered"
           class="shrink-0 rounded-full border border-frost px-2 py-0.5 text-xs text-quiet"
           data-testid="comment-status"
         >
           {{ statusLabel }}
         </span>
       </p>
-      <p v-if="isTranscription && comment.correction" class="mt-1 text-sm" data-testid="comment-correction">
-        Correction: “{{ comment.correction }}”
-      </p>
+      <p v-if="answered" class="mt-1 text-sm" data-testid="transcription-answered">{{ answeredText }}</p>
       <p v-if="comment.status === 'disagreed' && comment.disagreeReason" class="mt-1 text-sm text-quiet">
         {{ comment.disagreeReason }}
       </p>
@@ -194,9 +196,7 @@ function activate() {
       <p v-if="isTranscription && !answered" class="text-sm font-medium" data-testid="transcription-question">
         Is this correct?
       </p>
-      <p v-else-if="answered" class="text-sm text-quiet" data-testid="transcription-answered">
-        Not a claim<template v-if="comment.correction">. Correction: “{{ comment.correction }}”</template>
-      </p>
+      <p v-else-if="answered" class="text-sm text-quiet" data-testid="transcription-answered">{{ answeredText }}</p>
 
       <!--
         Like Google Docs, only the selected comment shows its detail and controls; the others stay compact so they sit
