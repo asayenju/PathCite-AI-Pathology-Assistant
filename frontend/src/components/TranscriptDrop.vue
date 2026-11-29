@@ -151,14 +151,26 @@ async function onCorrect(id: string, text: string) {
 }
 
 async function onAcceptSuggestion(id: string) {
-  await afterCorrection(id, acceptSuggestion(id))
+  await afterCorrection(id, acceptSuggestion(id), true)
 }
 
-async function afterCorrection(id: string, done: Promise<void>) {
+async function afterCorrection(id: string, done: Promise<void>, fromSuggestion = false) {
   await done
-  // On failure the form stays, with focus in it and the error shown.
-  if (comments.value.find((c) => c.id === id)?.correctionError) return
+  if (comments.value.find((c) => c.id === id)?.correctionError) {
+    // A typed correction's form stays, with focus in it and the error shown. Use suggestion has no form, and its button
+    // was disabled while pending (browsers then drop focus to <body>), so put focus back on it, or on the card.
+    if (fromSuggestion) await focusUseSuggestion(id)
+    return
+  }
   await keepFocusOnCard(id)
+}
+
+async function focusUseSuggestion(id: string) {
+  await nextTick()
+  const card = document.getElementById(`comment-${id}`)
+  const button = card?.querySelector<HTMLElement>('[data-testid="transcription-use-suggestion"]')
+  if (button) button.focus()
+  else card?.focus({ preventScroll: true })
 }
 
 function onExport() {

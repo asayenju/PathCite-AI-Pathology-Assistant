@@ -181,6 +181,8 @@ describe('TranscriptionAnswer', () => {
       const w = mountAnswer({ suggestionStatus: 'ready', lunaSuggestion: luna(true), correctionPending: true })
       expect(w.find('[data-testid="correction-form"]').exists()).toBe(false)
       expect(w.get('[data-testid="correction-pending"]').attributes('role')).toBe('status')
+      // Same wording as the pending line inside the form.
+      expect(w.get('[data-testid="correction-pending"]').text()).toBe('Checking your correction…')
       await w.setProps({
         comment: thread({
           suggestionStatus: 'ready',

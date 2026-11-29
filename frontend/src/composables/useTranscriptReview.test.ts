@@ -432,6 +432,7 @@ describe('useTranscriptReview comment actions', () => {
       luna_suggestion: null,
       luna_suggestion_changed: null,
       luna_suggestion_reason: null,
+      luna_suggestion_model: null,
       correction_source: null,
     }
     expect(data).toEqual({

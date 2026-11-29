@@ -122,7 +122,7 @@ Spec: `docs/superpowers/specs/2026-11-28-transcription-suggestion-design.md`.
 - The frontend (`lib/transcriptionSuggester.ts`) runs at most 4 at once; queued ones abort without starting, and Clear / a new import / Edit roles abort them all.
 - The card offers **Use suggestion** (sent through the same `/triage/span` path as a typed correction), **Yes, it's correct** and **No, type it** (prefilled). A suggestion equal to the quote counts as "correct as written". A failed suggestion shows "No suggestion available" and the card works as before. Luna never applies a correction by itself.
 - The stored text and offsets never change; an accepted correction is shown inline, the original in `<del>` and the correction in `<ins>`.
-- The export adds `luna_suggestion`, `luna_suggestion_changed`, `luna_suggestion_reason` and `correction_source` (`luna` when the suggestion is submitted unedited, `user` otherwise).
+- The export adds `luna_suggestion`, `luna_suggestion_changed`, `luna_suggestion_reason`, `luna_suggestion_model` and `correction_source` (`luna` when the suggestion is submitted unedited, `user` otherwise).
 - The review label becomes "Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev. Possible transcription errors get a suggested correction from OpenAI."
 
 ## Edge cases
