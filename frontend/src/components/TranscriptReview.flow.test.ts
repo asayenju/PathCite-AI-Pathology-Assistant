@@ -551,7 +551,16 @@ describe('Transcripts view: Jev review', () => {
     expect(c.get('[data-testid="claim-checked-as"]').text()).toBe(`Checked as: “${typed}”`)
     expect(c.get('[data-testid="claim-check"]').text()).toBe('Checking…')
     expect(document.activeElement).toBe(c.element)
-    expect(w.get('[data-testid="turn-t0005"]').text()).not.toContain('sigmoid colon')
+    // Display only: the original is struck through, the correction shown after it; the turn text is unchanged.
+    const turn5 = w.get('[data-testid="turn-t0005"]')
+    // The span can be split into several runs (low-confidence words), each struck through.
+    const original = turn5.findAll('[data-testid="transcript-original"]').map((d) => d.element.textContent).join('')
+    expect(original).toMatch(/^The growth in your sigmoid .*colin .*is an adenocarcinoma\./)
+    expect(original).not.toContain('colon')
+    expect(turn5.findAll('[data-testid="transcript-correction"]')).toHaveLength(1)
+    expect(turn5.get('[data-testid="transcript-correction"]').text()).toBe(typed)
+    expect(turnText('t0005')).toContain('colin')
+    expect(turnText('t0005')).not.toContain('sigmoid colon')
     expect(triageCounts(w)).toBe('3 claims · 0 open transcription checks · 2 skipped spans')
 
     await vi.advanceTimersByTimeAsync(CHECK_DELAY_MS)
