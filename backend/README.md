@@ -117,6 +117,20 @@ curl -H 'content-type: application/json' http://localhost:8000/triage/span -d '{
 
 `kind` is `skip` or `claim`. Errors are JSON, with the codes below.
 
+### `POST /triage/suggest`
+For a sentence Jev flagged as a possible transcription error: GPT-6 Luna (OpenAI, `CHECKER_MODEL`) suggests the most likely intended wording, changing as few words as possible (typically misheard medical terms, "breast low" → "Breslow"). JSON body `{"turn_id": "t0005", "quote": "...", "context": ["..."]}`, same limits as `/check`: `quote` 1-2000 characters, not blank; `context` the previous doctor turns, oldest first (only the last 2 are used, each at most 5000 characters).
+
+```
+curl -H 'content-type: application/json' http://localhost:8000/triage/suggest \
+  -d '{"turn_id": "t1", "quote": "The growth in your sigmoid colin is small.", "context": []}'
+```
+
+```json
+{"suggestion": "The growth in your sigmoid colon is small.", "changed": true, "reason": "colin → colon", "model": "gpt-6-luna"}
+```
+
+`changed` is false, and `suggestion` is the quote itself, when Luna thinks the sentence reads correctly (also when its suggestion only differs in case or surrounding whitespace). `reason` is one short line (at most 200 characters). The suggestion is never applied by the API: the reviewer accepts it or types what was meant. Errors are JSON, with the codes below.
+
 ### `POST /check`
 Fact-checks one doctor claim against the evidence corpus (`docs/PRD-rag-checker.md`). JSON body `{"turn_id": "t0005", "quote": "...", "context": ["..."]}`: `quote` is the claim sentence (1-2000 characters, not blank), `context` the previous doctor turns, oldest first (only the last 2 are used, each at most 5000 characters).
 
@@ -169,12 +183,16 @@ Always JSON: `{"detail": "...", "code": "..."}` (for `/triage`, only before the 
 | 422 | `empty_transcript` | transcript contains no speech |
 | 422 | `invalid_triage_request` | triage body malformed, no turns, more than `TRIAGE_MAX_TURNS` turns, a turn over `TRIAGE_MAX_TURN_CHARS`, duplicate turn ids, or blank `/triage/span` text |
 | 422 | `invalid_check_request` | `/check` body malformed, blank or over-long `quote`, or a context turn over 5000 characters |
+| 422 | `invalid_suggest_request` | `/triage/suggest` body malformed, blank or over-long `quote`, or a context turn over 5000 characters |
 | 429 | `check_rate_limited` | OpenAI or Supabase still rate-limits after retries (`/check`) |
 | 429 | `triage_rate_limited` | Jev still rate-limits after 2 retries |
+| 429 | `suggest_rate_limited` | OpenAI still rate-limits after retries (`/triage/suggest`) |
 | 500 | `internal_error` | unexpected error (no details are returned) |
 | 502 | `triage_upstream_error` | Jev timed out, returned a 5xx, or sent a malformed answer |
 | 502 | `check_upstream_error` | OpenAI or Supabase timed out, returned a 5xx, or sent a malformed answer (`/check`) |
+| 502 | `suggest_upstream_error` | OpenAI timed out, returned a 5xx, or sent a malformed answer (`/triage/suggest`) |
 | 503 | `check_unavailable` | `OPEN_AI_KEY`, `OPEN_AI_VECTOR_KEY`, or the corpus store (`DATABASE_URL`, or `SUPABASE_URL` + `SUPABASE_SECRET_KEY`) missing, or a key or login was rejected (`/check`) |
+| 503 | `suggest_unavailable` | no `OPEN_AI_KEY`, or OpenAI rejected it (`/triage/suggest`) |
 | 503 | `model_unavailable` | model not loaded |
 | 503 | `triage_unavailable` | no `JEV_KEY` configured ("Set JEV_KEY in .env"), or Jev rejected the key |
 
@@ -195,7 +213,7 @@ Always JSON: `{"detail": "...", "code": "..."}` (for `/triage`, only before the 
 | `TRIAGE_SKIP_MIN` | `0.8` | P(small talk) at or above this skips a span; below it the span is a claim |
 | `TRIAGE_MAX_TURNS` | `500` | max turns per `/triage` request |
 | `TRIAGE_MAX_TURN_CHARS` | `5000` | max characters per turn (and per `/triage/span` text) |
-| `OPEN_AI_KEY` | unset | OpenAI key for the Luna verdict in `/check` (503 without it) |
+| `OPEN_AI_KEY` | unset | OpenAI key for the Luna verdict in `/check` and the suggestions in `/triage/suggest` (503 without it) |
 | `OPEN_AI_VECTOR_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | unset | claim embedding and evidence search for `/check` (503 without them); see Evidence corpus |
 | `DATABASE_URL` | unset | a plain Postgres + pgvector holding the corpus (`postgresql://user:pass@host:port/db`); when set it is used instead of Supabase by `/check`, the ingest CLI and the scripts (then `SUPABASE_*` aren't needed); see Evidence corpus |
 | `CHECKER_MODEL` | `gpt-6-luna` | OpenAI model for the search queries and the per-passage stance |
@@ -204,7 +222,7 @@ Always JSON: `{"detail": "...", "code": "..."}` (for `/triage`, only before the 
 | `BM25_INDEX_DIR` | `backend/.cache/corpus/bm25` | the local BM25 keyword index for `/check` (missing or stale: Postgres full-text fallback) |
 
 ## Privacy
-Uploaded images and transcripts are processed in memory only: never written to disk (uploads are not spooled to temp files) and never logged. Unexpected errors log only the exception type. `/triage` sends doctor turn text to TypeSafe, which has no BAA, so use synthetic or de-identified text only. The text, Jev's requests and answers, and `JEV_KEY` are never logged or stored. `/check` sends the claim and up to 2 previous doctor turns to OpenAI (embedding and the Luna verdict, `store: false`), Supabase (as the keyword query, only on the v3 fallback path; with the BM25 index Supabase gets only the embedding and chunk ids) and TypeSafe (Jev); patient turns are never sent. The claim, context, verdict, keys and request/response bodies are never logged or stored: failures log only the exception type. The Supabase secret key is read by the API server for `/check` and never leaves the backend.
+Uploaded images and transcripts are processed in memory only: never written to disk (uploads are not spooled to temp files) and never logged. Unexpected errors log only the exception type. `/triage` sends doctor turn text to TypeSafe, which has no BAA, so use synthetic or de-identified text only. The text, Jev's requests and answers, and `JEV_KEY` are never logged or stored. `/check` sends the claim and up to 2 previous doctor turns to OpenAI (embedding and the Luna verdict, `store: false`), Supabase (as the keyword query, only on the v3 fallback path; with the BM25 index Supabase gets only the embedding and chunk ids) and TypeSafe (Jev); patient turns are never sent. `/triage/suggest` sends the flagged sentence and up to 2 previous doctor turns to OpenAI (`store: false`); they and the suggestion are never logged or stored. The claim, context, verdict, keys and request/response bodies are never logged or stored: failures log only the exception type. The Supabase secret key is read by the API server for `/check` and never leaves the backend.
 
 ## Evidence corpus (Supabase)
 
