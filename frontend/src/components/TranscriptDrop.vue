@@ -73,6 +73,7 @@ const {
   confirmTranscription,
   correctTranscription,
   acceptSuggestion,
+  undoTranscriptionAnswer,
   nextIssue,
   prevIssue,
   exportReview,
@@ -148,6 +149,12 @@ function onConfirm(id: string) {
 
 async function onCorrect(id: string, text: string) {
   await afterCorrection(id, correctTranscription(id, text))
+}
+
+/** Undo on an answered transcription card: the question comes back and focus stays on the card. */
+function onUndoAnswer(id: string) {
+  undoTranscriptionAnswer(id)
+  void keepFocusOnCard(id)
 }
 
 async function onAcceptSuggestion(id: string) {
@@ -362,6 +369,7 @@ function onPick(event: Event) {
                       :comment="comment"
                       @resolve="resolve(comment.id)"
                       @reopen="reopen(comment.id)"
+                      @undo="onUndoAnswer(comment.id)"
                       @disagree="disagree(comment.id, $event)"
                     />
                   </template>
