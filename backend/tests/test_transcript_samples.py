@@ -39,8 +39,8 @@ def test_generation_is_deterministic():
 def test_manifest_lists_nine_samples_in_four_folders_plus_the_checker_tests():
     index = json.loads((generate.REPO / generate.SAMPLES_DIR / "index.json").read_text(encoding="utf-8"))
     assert "Not medical advice" in index["notice"]
-    assert [f["name"] for f in index["folders"]] == [name for name, _ in FOLDERS] + [checker_tests.FOLDER[0]]
-    items = [it for f in index["folders"][:-1] for it in f["items"]]
+    assert [f["name"] for f in index["folders"]] == [checker_tests.FOLDER[0]] + [name for name, _ in FOLDERS]
+    items = [it for f in index["folders"][1:] for it in f["items"]]
     assert len(items) == 9
     assert sorted(it["id"] for it in items) == sorted(IDS)
     for it in items:
@@ -119,7 +119,7 @@ CHECKER_BY_ID = {sc.id: sc for sc in checker_tests.SCENARIOS}
 
 def test_checker_tests_folder_lists_six_cancers_in_three_or_more_formats():
     index = json.loads((generate.REPO / generate.SAMPLES_DIR / "index.json").read_text(encoding="utf-8"))
-    folder = index["folders"][-1]
+    folder = index["folders"][0]
     assert (folder["name"], folder["slug"]) == checker_tests.FOLDER
     assert [it["id"] for it in folder["items"]] == CHECKER_IDS
     assert len(CHECKER_IDS) == 6
