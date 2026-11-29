@@ -78,6 +78,15 @@ def test_changed_false_returns_quote(client):
     assert body["suggestion"] == QUOTE
 
 
+def test_overlong_suggestion_treated_as_unchanged(client):
+    from app.check.schemas import MAX_QUOTE_CHARS
+
+    configure(client, FakeLLM({"suggestion": "x" * (MAX_QUOTE_CHARS + 1), "changed": True, "reason": "too long"}))
+    body = post(client).json()
+    assert body["changed"] is False
+    assert body["suggestion"] == QUOTE
+
+
 def test_reason_truncated(client):
     configure(client, FakeLLM({"suggestion": CORRECT, "changed": True, "reason": "r" * 500}))
     assert len(post(client).json()["reason"]) == 200

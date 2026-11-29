@@ -172,9 +172,13 @@ async def suggest(request: Request, body: SuggestRequest) -> SuggestResponse:
     except Exception as exc:  # noqa: BLE001 - mapped to {detail, code}; only the type is logged
         raise _api_error(exc) from None
 
-    changed = answer.changed and not _same(answer.suggestion, quote) and bool(answer.suggestion.strip())
+    suggestion = answer.suggestion.strip()
+    # An over-long answer (e.g. copied context) can't be re-triaged as one sentence: treat it as no suggestion.
+    changed = (
+        answer.changed and bool(suggestion) and len(suggestion) <= MAX_QUOTE_CHARS and not _same(suggestion, quote)
+    )
     return SuggestResponse(
-        suggestion=answer.suggestion.strip() if changed else quote,
+        suggestion=suggestion if changed else quote,
         changed=changed,
         reason=answer.reason.strip()[:MAX_REASON_CHARS],
         model=model,

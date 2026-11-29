@@ -129,7 +129,7 @@ curl -H 'content-type: application/json' http://localhost:8000/triage/suggest \
 {"suggestion": "The growth in your sigmoid colon is small.", "changed": true, "reason": "colin → colon", "model": "gpt-6-luna"}
 ```
 
-`changed` is false, and `suggestion` is the quote itself, when Luna thinks the sentence reads correctly (also when its suggestion only differs in case or surrounding whitespace). `reason` is one short line (at most 200 characters). The suggestion is never applied by the API: the reviewer accepts it or types what was meant. Errors are JSON, with the codes below.
+`changed` is false, and `suggestion` is the quote itself, when Luna thinks the sentence reads correctly (also when its suggestion is blank, only differs in case or surrounding whitespace, or is longer than 2000 characters). `reason` is one short line (at most 200 characters). The suggestion is never applied by the API: the reviewer accepts it or types what was meant. Errors are JSON, with the codes below.
 
 ### `POST /check`
 Fact-checks one doctor claim against the evidence corpus (`docs/PRD-rag-checker.md`). JSON body `{"turn_id": "t0005", "quote": "...", "context": ["..."]}`: `quote` is the claim sentence (1-2000 characters, not blank), `context` the previous doctor turns, oldest first (only the last 2 are used, each at most 5000 characters).
