@@ -13,6 +13,7 @@ import pytest
 
 from app.check.search import EvidenceSearch
 from app.config import REPO_ROOT, Settings
+from app.corpus.store import missing_store_settings
 
 pytestmark = pytest.mark.check
 
@@ -34,8 +35,8 @@ def anyio_backend():
 @pytest.mark.parametrize("claim", CLAIMS)
 async def test_live_search(claim):
     settings = Settings(_env_file=ENV)
-    if not (settings.supabase_url and settings.supabase_secret_key and settings.openai_vector_key):
-        pytest.skip(f"SUPABASE_URL, SUPABASE_SECRET_KEY and OPEN_AI_VECTOR_KEY are needed in {ENV}")
+    if missing_store_settings(settings) or not settings.openai_vector_key:
+        pytest.skip(f"DATABASE_URL (or SUPABASE_URL + SUPABASE_SECRET_KEY) and OPEN_AI_VECTOR_KEY are needed in {ENV}")
     async with EvidenceSearch.from_settings(settings) as search:
         results = await search.search(claim)
 

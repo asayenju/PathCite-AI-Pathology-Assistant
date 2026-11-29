@@ -82,7 +82,7 @@ def test_chunks_constraints(sql):
 def test_indexes(sql):
     assert re.search(
         r"create index if not exists \w+ on public\.chunks using hnsw "
-        r"\(embedding (extensions\.)?vector_cosine_ops\)",
+        r"\(\(embedding::halfvec\(1536\)\) (extensions\.)?halfvec_cosine_ops\)",
         sql,
     )
     assert re.search(r"create index if not exists \w+ on public\.chunks using gin \(fts\)", sql)

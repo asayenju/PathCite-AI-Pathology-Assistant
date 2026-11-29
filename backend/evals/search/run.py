@@ -992,7 +992,7 @@ async def _amain(args) -> int:
     from app.check.llm import OpenAIResponsesClient
     from app.config import Settings
     from app.corpus.embed import OpenAIEmbedder
-    from app.corpus.supabase import SupabaseCorpus
+    from app.corpus.store import missing_store_settings, open_corpus_store
 
     if args.env is not None and not args.env.is_file():
         print(f"--env: no such file: {args.env}", file=sys.stderr)
@@ -1003,13 +1003,12 @@ async def _amain(args) -> int:
         for name, value in (
             ("OPEN_AI_KEY", settings.openai_key),
             ("OPEN_AI_VECTOR_KEY", settings.openai_vector_key),
-            ("SUPABASE_URL", settings.supabase_url),
-            ("SUPABASE_SECRET_KEY", settings.supabase_secret_key),
         )
         if not value
-    ]
+    ] + missing_store_settings(settings)
     if missing:
-        print(f"Set {', '.join(missing)} in the .env", file=sys.stderr)
+        alt = " (or DATABASE_URL instead of the SUPABASE_* pair)" if any("SUPABASE" in m for m in missing) else ""
+        print(f"Set {', '.join(missing)} in the .env{alt}", file=sys.stderr)
         return 2
 
     bm25_index = None
@@ -1023,7 +1022,7 @@ async def _amain(args) -> int:
     query_client = OpenAIResponsesClient(key, model=settings.checker_model, timeout_s=settings.checker_timeout_s)
     judge_client = OpenAIResponsesClient(key, model=settings.checker_model, timeout_s=max(settings.checker_timeout_s, 180))
     embedder = OpenAIEmbedder.from_settings(settings, timeout_s=30, max_retries=3)
-    store = SupabaseCorpus(settings.supabase_url, settings.supabase_secret_key.get_secret_value(), timeout_s=30, max_retries=3)
+    store = open_corpus_store(settings, timeout_s=30, max_retries=3)  # DATABASE_URL wins over Supabase
 
     def usage():
         q, j = query_client.total_usage, judge_client.total_usage
@@ -1069,14 +1068,14 @@ async def _amain(args) -> int:
 def _load_bm25(settings):
     """(index, None) when the local index exists and matches the live corpus, else (None, message)."""
     from app.check.bm25 import Bm25Index, IndexError_, store_fingerprint
-    from app.corpus.supabase import SupabaseCorpus
+    from app.corpus.store import open_corpus_store
 
     hint = "build it with: python scripts/build_bm25_index.py (or drop v4_bm25 from --variants)"
     try:
         index = Bm25Index.load(settings.bm25_index_dir)
     except IndexError_ as e:
         return None, f"v4_bm25: no usable BM25 index at {settings.bm25_index_dir} ({type(e).__name__}); {hint}"
-    with SupabaseCorpus(settings.supabase_url, settings.supabase_secret_key.get_secret_value(), timeout_s=30) as s:
+    with open_corpus_store(settings, timeout_s=30) as s:
         live = store_fingerprint(s)
     if not index.matches(live):
         return None, f"v4_bm25: the BM25 index at {settings.bm25_index_dir} doesn't match the corpus; {hint}"

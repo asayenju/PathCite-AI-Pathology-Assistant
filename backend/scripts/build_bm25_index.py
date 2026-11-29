@@ -2,12 +2,12 @@
 
     python scripts/build_bm25_index.py [--env PATH] [--out DIR] [--if-stale]
 
-Reads every chunk (id, section, content, cancers) from Supabase in keyset pages (read-only, SUPABASE_URL and
-SUPABASE_SECRET_KEY from the repo-root .env), builds the index and saves it to backend/.cache/corpus/bm25/ (or --out),
+Reads every chunk (id, section, content, cancers) from the corpus store in keyset pages (read-only: DATABASE_URL, or
+SUPABASE_URL and SUPABASE_SECRET_KEY, from the repo-root .env), builds the index and saves it to backend/.cache/corpus/bm25/ (or --out),
 with a manifest holding the corpus fingerprint. --if-stale skips the build when the saved index already matches the
 corpus. Restart the backend afterwards so /check loads it. The ingest CLI runs this automatically after an ingest.
 
-Exit codes: 0 ok, 2 missing keys or Supabase unreachable. Keys are never printed.
+Exit codes: 0 ok, 2 missing keys or the database unreachable. Keys are never printed.
 """
 
 import argparse
@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.check import bm25  # noqa: E402
 from app.config import Settings  # noqa: E402
-from app.corpus.supabase import SupabaseCorpus, SupabaseError  # noqa: E402
+from app.corpus.store import StoreNotConfigured, open_corpus_store  # noqa: E402
+from app.corpus.supabase import SupabaseError  # noqa: E402
 
 
 def main(argv=None, *, supabase_transport=None) -> int:
@@ -33,13 +34,14 @@ def main(argv=None, *, supabase_transport=None) -> int:
         return 2
     settings = Settings(_env_file=args.env) if args.env else Settings()
     out = args.out or settings.bm25_index_dir
-    key = settings.supabase_secret_key.get_secret_value().strip() if settings.supabase_secret_key else ""
-    if not (settings.supabase_url or "").strip() or not key:
-        print("Set SUPABASE_URL and SUPABASE_SECRET_KEY in the .env", file=sys.stderr)
+    try:
+        store = open_corpus_store(settings, supabase_transport=supabase_transport, timeout_s=60)
+    except StoreNotConfigured as e:
+        print(f"{str(e)[0].upper()}{str(e)[1:]} in the .env", file=sys.stderr)
         return 2
     t0 = time.perf_counter()
     try:
-        with SupabaseCorpus(settings.supabase_url, key, transport=supabase_transport, timeout_s=60) as store:
+        with store:
             if args.if_stale:
                 index, rebuilt = bm25.refresh_from_store(store, out, progress=print)
             else:

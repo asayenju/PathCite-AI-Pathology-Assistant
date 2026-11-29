@@ -174,7 +174,7 @@ Always JSON: `{"detail": "...", "code": "..."}` (for `/triage`, only before the 
 | 500 | `internal_error` | unexpected error (no details are returned) |
 | 502 | `triage_upstream_error` | Jev timed out, returned a 5xx, or sent a malformed answer |
 | 502 | `check_upstream_error` | OpenAI or Supabase timed out, returned a 5xx, or sent a malformed answer (`/check`) |
-| 503 | `check_unavailable` | `OPEN_AI_KEY`, `OPEN_AI_VECTOR_KEY`, `SUPABASE_URL` or `SUPABASE_SECRET_KEY` missing, or a key was rejected (`/check`) |
+| 503 | `check_unavailable` | `OPEN_AI_KEY`, `OPEN_AI_VECTOR_KEY`, or the corpus store (`DATABASE_URL`, or `SUPABASE_URL` + `SUPABASE_SECRET_KEY`) missing, or a key or login was rejected (`/check`) |
 | 503 | `model_unavailable` | model not loaded |
 | 503 | `triage_unavailable` | no `JEV_KEY` configured ("Set JEV_KEY in .env"), or Jev rejected the key |
 
@@ -197,6 +197,7 @@ Always JSON: `{"detail": "...", "code": "..."}` (for `/triage`, only before the 
 | `TRIAGE_MAX_TURN_CHARS` | `5000` | max characters per turn (and per `/triage/span` text) |
 | `OPEN_AI_KEY` | unset | OpenAI key for the Luna verdict in `/check` (503 without it) |
 | `OPEN_AI_VECTOR_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | unset | claim embedding and evidence search for `/check` (503 without them); see Evidence corpus |
+| `DATABASE_URL` | unset | a plain Postgres + pgvector holding the corpus (`postgresql://user:pass@host:port/db`); when set it is used instead of Supabase by `/check`, the ingest CLI and the scripts (then `SUPABASE_*` aren't needed); see Evidence corpus |
 | `CHECKER_MODEL` | `gpt-6-luna` | OpenAI model for the search queries and the per-passage stance |
 | `CHECK_TOP_K` | `8` | passages kept per claim after merging the searches |
 | `CHECK_JEV_MIN` | `0.7` | Jev's probability for Luna's verdict below this sends the card to review (`low_confidence`) |
@@ -236,7 +237,9 @@ An offline pipeline, not part of the API, that stores the cancer evidence the cl
    ```
    It reads every chunk's id, section, content and cancers in keyset pages (about 10 reads), builds in about 8 s and loads in about 10 ms (9,543 chunks, 6.1 MB). Restart the backend afterwards.
 
-**Keys** (repo-root `.env`, gitignored; see `.env.example`): `OPEN_AI_VECTOR_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`. The secret key bypasses row-level security, so it is for backend scripts only: never the frontend, never logged. Keys never appear in the CLI's output or errors.
+**Plain Postgres instead of Supabase:** set `DATABASE_URL=postgresql://user:pass@host:port/db` (local Homebrew Postgres + pgvector, later Railway) and everything above (`/check`, the ingest CLI, `build_bm25_index.py`, `try_search.py`, the search eval) uses that database directly through psycopg (`app/corpus/postgres.py`, a connection pool shared by the process, `search_path = public, extensions` and a statement timeout per connection) instead of PostgREST. It wins over `SUPABASE_*` when both are set (`app/corpus/store.py::open_corpus_store`). It runs the same SQL functions from the same migrations, so results are identical; a missing `match_chunks_fused` (SQLSTATE 42883) falls back to `match_chunks` as on Supabase. Setup and copying the data: `supabase/README.md`, "Plain Postgres instead of Supabase". Check it with `DATABASE_URL=... pytest -m pg -s`. The DSN is never logged or put in errors.
+
+**Keys** (repo-root `.env`, gitignored; see `.env.example`): `OPEN_AI_VECTOR_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (or `DATABASE_URL` instead of the two Supabase ones). The secret key bypasses row-level security, so it is for backend scripts only: never the frontend, never logged. Keys never appear in the CLI's output or errors.
 
 **Cost and size:** about 1.0M tokens for the semantic breakpoints (first run only) plus 2.3M for the chunks, so about $0.07 with `text-embedding-3-small` ($0.02/1M). The report prints the actual tokens and cost, documents and chunks per cancer and per source, and `corpus_stats()`. The stored corpus (2,151 documents, 9,543 chunks after the quality filter; `corpus_stats()` about 205 MB including not-yet-vacuumed space) is under the free plan's 500 MB.
 
@@ -248,6 +251,7 @@ pytest -m hf -s       # opt-in smoke eval on a Hugging Face dataset (needs netwo
 pytest -m jev -s      # opt-in live Jev triage eval (needs JEV_KEY and network)
 pytest -m corpus -s   # opt-in live ingest smoke test (needs the corpus keys and the real chunk plan)
 pytest -m check -s    # opt-in live claim checker tests: search, Luna, and 3 claims through POST /check (about a cent; CHECK_ENV overrides the .env path)
+pytest -m pg -s       # opt-in read-only check of the DATABASE_URL Postgres: corpus_meta, chunk count, a stored chunk finds itself first (EXPECT_CHUNKS / EXPECT_MAX_ID pin the size)
 ```
 
 `pytest -m corpus -s` deletes the first 3 documents of the real (quality-filtered) plan, re-ingests them with `--limit 3` and checks their stored chunk hashes against the plan, then checks a second run embeds nothing. It never uses `--rebuild`, so it is safe after a full ingest. `CORPUS_DIR` and `CORPUS_ENV` override the corpus folder and the `.env` path.

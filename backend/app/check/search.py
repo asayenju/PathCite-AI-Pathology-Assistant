@@ -1,7 +1,8 @@
 """Evidence search for the claim checker (docs/PRD-rag-checker.md, section 1, "v3" and "v4").
 
 `EvidenceSearch.search(claim)` embeds the claim with OpenAI (`text-embedding-3-small`, OPEN_AI_VECTOR_KEY) and runs
-a hybrid search in Supabase with the secret key. The keyword half searches `keyword_text` (Luna's key terms, issue
+a hybrid search in the corpus store: a direct Postgres connection when DATABASE_URL is set, else Supabase with the
+secret key (app/corpus/store.py). The keyword half searches `keyword_text` (Luna's key terms, issue
 #55) when given, else the claim itself; an optional `cancer` filters the keyword candidates (the vector list is never
 filtered).
 
@@ -46,6 +47,8 @@ from app.corpus.embed import (
 )
 from app.check.bm25 import CANDIDATES as BM25_CANDIDATES
 from app.check.bm25 import KeywordIndexProvider
+from app.corpus.postgres import PostgresCorpus
+from app.corpus.store import StoreNotConfigured, open_corpus_store
 from app.corpus.supabase import (
     SupabaseAuthError,
     SupabaseCorpus,
@@ -56,6 +59,7 @@ from app.corpus.supabase import (
 )
 
 RPC_MISSING = "PGRST202"  # PostgREST: no such function in the schema cache (the migration wasn't run)
+UNDEFINED_FUNCTION = "42883"  # the same on a direct Postgres connection (app/corpus/postgres.py), as a SQLSTATE
 
 
 @dataclass(frozen=True)
@@ -149,7 +153,7 @@ def _secret(value) -> str | None:
 
 class EvidenceSearch:
     def __init__(
-        self, embedder: OpenAIEmbedder, store: SupabaseCorpus, keyword_index: KeywordIndexProvider | None = None
+        self, embedder: OpenAIEmbedder, store: SupabaseCorpus | PostgresCorpus, keyword_index: KeywordIndexProvider | None = None
     ):
         self._embedder = embedder
         self._store = store
@@ -168,15 +172,8 @@ class EvidenceSearch:
         """Raises SearchUnavailable naming the first missing variable (the name only, never a value).
         `keyword_index`: the process's BM25 provider (v4 path); None keeps the v3 path."""
         openai_key = _secret(settings.openai_vector_key)
-        url = (settings.supabase_url or "").strip() or None
-        supabase_key = _secret(settings.supabase_secret_key)
-        for name, value in (
-            ("OPEN_AI_VECTOR_KEY", openai_key),
-            ("SUPABASE_URL", url),
-            ("SUPABASE_SECRET_KEY", supabase_key),
-        ):
-            if value is None:
-                raise SearchUnavailable(f"Evidence search is not configured: set {name} in the repo-root .env")
+        if openai_key is None:
+            raise SearchUnavailable("Evidence search is not configured: set OPEN_AI_VECTOR_KEY in the repo-root .env")
         extra = {} if sleep is None else {"sleep": sleep}
         embedder = OpenAIEmbedder(
             openai_key,
@@ -187,7 +184,16 @@ class EvidenceSearch:
             max_retries=2,
             **extra,
         )
-        store = SupabaseCorpus(url, supabase_key, transport=supabase_transport, timeout_s=30, max_retries=2, **extra)
+        try:
+            # DATABASE_URL (direct Postgres, the process-wide pool) wins over Supabase (app/corpus/store.py).
+            store = open_corpus_store(
+                settings, timeout_s=30, shared=True, supabase_transport=supabase_transport, max_retries=2, **extra
+            )
+        except StoreNotConfigured as e:
+            embedder.close()
+            raise SearchUnavailable(
+                f"Evidence search is not configured: {e} in the repo-root .env"
+            ) from None
         return cls(embedder, store, keyword_index)
 
     def __repr__(self) -> str:
@@ -284,13 +290,15 @@ class EvidenceSearch:
         try:
             return call()
         except SupabaseAuthError:
-            raise SearchUnavailable("Supabase rejected the key: check SUPABASE_SECRET_KEY") from None
+            raise SearchUnavailable(
+                "The corpus database rejected the credentials: check DATABASE_URL or SUPABASE_SECRET_KEY"
+            ) from None
         except SupabaseRateLimited:
             raise SearchRateLimited("Supabase rate limit after retries") from None
         except SupabaseUnreachable:
             raise SearchUpstreamError("Supabase project unreachable or paused") from None
         except SupabaseRequestError as e:
-            if e.code == RPC_MISSING and name == "match_chunks_fused":
+            if e.code in (RPC_MISSING, UNDEFINED_FUNCTION) and name == "match_chunks_fused":
                 raise _RpcMissing from None
             raise SearchUpstreamError(f"Supabase {name} failed ({type(e).__name__})") from None
         except SupabaseError as e:

@@ -19,7 +19,7 @@ sys.path.insert(0, str(BACKEND))
 
 from app.config import Settings  # noqa: E402
 from app.corpus.embed import OpenAIEmbedder  # noqa: E402
-from app.corpus.supabase import SupabaseCorpus  # noqa: E402
+from app.corpus.store import open_corpus_store  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from corpus_get import client, get  # noqa: E402
@@ -50,7 +50,7 @@ def main() -> int:
             return 0
         with (
             OpenAIEmbedder.from_settings(settings) as embedder,
-            SupabaseCorpus(settings.supabase_url, settings.supabase_secret_key.get_secret_value()) as store,
+            open_corpus_store(settings) as store,
         ):
             vectors = embedder.embed(args.queries)
             for query, vector in zip(args.queries, vectors):

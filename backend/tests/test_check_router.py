@@ -489,7 +489,8 @@ def test_missing_keys_are_503(client, factory, error):
 def test_default_factories_without_keys_are_503(client):
     state = client.app.state
     state.settings = state.settings.model_copy(
-        update={"openai_key": None, "openai_vector_key": None, "supabase_url": None, "supabase_secret_key": None}
+        update={"openai_key": None, "openai_vector_key": None, "supabase_url": None, "supabase_secret_key": None,
+                "database_url": None}
     )
     for name in ("check_search_factory", "check_llm_factory", "check_jev_factory"):
         if hasattr(state, name):
