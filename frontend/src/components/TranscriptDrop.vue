@@ -72,6 +72,7 @@ const {
   canReply,
   confirmTranscription,
   correctTranscription,
+  acceptSuggestion,
   nextIssue,
   prevIssue,
   exportReview,
@@ -146,7 +147,15 @@ function onConfirm(id: string) {
 }
 
 async function onCorrect(id: string, text: string) {
-  await correctTranscription(id, text)
+  await afterCorrection(id, correctTranscription(id, text))
+}
+
+async function onAcceptSuggestion(id: string) {
+  await afterCorrection(id, acceptSuggestion(id))
+}
+
+async function afterCorrection(id: string, done: Promise<void>) {
+  await done
   // On failure the form stays, with focus in it and the error shown.
   if (comments.value.find((c) => c.id === id)?.correctionError) return
   await keepFocusOnCard(id)
@@ -353,6 +362,7 @@ function onPick(event: Event) {
                       :comment="comment"
                       @confirm="onConfirm(comment.id)"
                       @correct="onCorrect(comment.id, $event)"
+                      @accept-suggestion="onAcceptSuggestion(comment.id)"
                     />
                   </template>
                 </ReviewMargin>

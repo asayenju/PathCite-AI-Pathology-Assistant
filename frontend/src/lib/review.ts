@@ -44,7 +44,7 @@ export const REVIEW_EXPORT_NOTICE = `${DEMO_REVIEW_LABEL}. ${RESEARCH_USE_NOTICE
  * claims go to the RAG checker (docs/PRD-rag-checker.md).
  */
 export const JEV_REVIEW_LABEL =
-  'Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev.'
+  'Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev. Possible transcription errors get a suggested correction from OpenAI.'
 
 /** The notice at the top of an exported Jev review. */
 export const JEV_REVIEW_EXPORT_NOTICE = `${JEV_REVIEW_LABEL} ${RESEARCH_USE_NOTICE}`
