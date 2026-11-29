@@ -171,12 +171,16 @@ describe('TranscriptView highlights', () => {
     expect(w.emitted('activate')).toEqual([['crc-6'], ['crc-6'], ['crc-6']])
   })
 
-  it('rings the active comment and fades resolved ones', () => {
+  it('tints the active comment (no ring, no box corners) and fades resolved ones', () => {
     const comments = threads(crc, crcAdenocarcinoma, { 'crc-3': 'resolved' })
     const w = mountReview({ activeCommentId: 'crc-2' }, crc, comments)
-    expect(w.get('[data-anchor-for="crc-2"]').classes()).toContain('ring-2')
+    const active = w.get('[data-anchor-for="crc-2"]')
+    expect(active.classes().some((c) => c.startsWith('ring-'))).toBe(false)
+    expect(active.classes()).toEqual(expect.arrayContaining(['border-solid', 'rounded-none']))
+    expect(active.classes()).not.toContain('rounded-[2px]')
     const resolved = w.get('[data-anchor-for="crc-3"]')
-    expect(resolved.classes()).not.toContain('ring-2')
+    expect(resolved.classes().some((c) => c.startsWith('ring-'))).toBe(false)
+    expect(resolved.classes()).not.toContain('border-solid')
     expect(resolved.classes()).toContain('bg-eosin/5')
     expect(resolved.attributes('tabindex')).toBe('0')
   })
@@ -217,6 +221,14 @@ describe('TranscriptView highlights', () => {
     expect(low.text()).toContain('transcription confidence 52%')
     expect(low.element.closest('mark')?.getAttribute('data-comment-ids')).toBe('x-1')
     expect(low.classes()).toContain('decoration-dotted')
+    // Thinner and closer to the text, so it doesn't run into the highlight's bottom border.
+    expect(low.classes()).toEqual(expect.arrayContaining(['underline-offset-2', 'decoration-1']))
+    expect(low.classes()).not.toContain('underline-offset-4')
+  })
+
+  it('keeps the wider underline for low-confidence words outside a highlight', () => {
+    const low = mountView().get('[data-testid="low-confidence-word"]')
+    expect(low.classes()).toEqual(expect.arrayContaining(['underline-offset-4', 'decoration-2']))
   })
 })
 
@@ -260,9 +272,38 @@ describe('TranscriptView Jev triage highlights', () => {
     const mark = w.get('[data-anchor-for="t1:24"]')
     expect(mark.attributes('aria-describedby')).toBe('comment-t1:24')
     expect(mark.classes()).toEqual(expect.arrayContaining(['border-b-2', 'border-dashed']))
-    expect(mark.classes().some((c) => c.startsWith('bg-'))).toBe(false)
+    // An explicit transparent background: without one the browser's default yellow mark shows.
+    expect(mark.classes().filter((c) => c.startsWith('bg-'))).toEqual(['bg-transparent'])
     expect(mark.find('[data-testid="verdict-icon"]').classes()).toContain('lucide-circle-question-mark')
     expect(mark.text()).toBe('Your sigmoid colin is fine. (possible transcription error)')
+  })
+
+  it('shows the selected transcription span as a soft tint with a solid underline, not a ring', () => {
+    const w = mount(TranscriptView, {
+      props: { turns: simple, roles: { S1: 'doctor' }, comments: [triaged('t1:24', 'transcription', 24, 51)], activeCommentId: 't1:24' },
+    })
+    const mark = w.get('[data-anchor-for="t1:24"]')
+    expect(mark.attributes('aria-describedby')).toBe('comment-t1:24')
+    expect(mark.classes()).toEqual(expect.arrayContaining(['bg-ink/10', 'border-solid', 'border-b-2', 'rounded-none']))
+    expect(mark.classes()).not.toContain('border-dashed')
+    expect(mark.classes().some((c) => c.startsWith('ring-'))).toBe(false)
+  })
+
+  it('shows the selected claim with a stronger hematoxylin tint', () => {
+    const w = mount(TranscriptView, {
+      props: { turns: simple, roles: { S1: 'doctor' }, comments: [triaged('t1:0', 'claim', 0, 23)], activeCommentId: 't1:0' },
+    })
+    const mark = w.get('[data-anchor-for="t1:0"]')
+    expect(mark.classes()).toEqual(expect.arrayContaining(['bg-hema/30', 'border-solid']))
+    expect(mark.classes()).not.toContain('bg-hema/15')
+  })
+
+  it('gives every highlight an explicit background (no default mark yellow)', () => {
+    const w = mountTriage([
+      triaged('t1:0', 'claim', 0, 23),
+      triaged('t1:24', 'transcription', 24, 51, { status: 'resolved', confirmed: true }),
+    ])
+    for (const mark of w.findAll('mark')) expect(mark.classes().some((c) => c.startsWith('bg-'))).toBe(true)
   })
 
   it('fades a resolved triage highlight but keeps it focusable', () => {
