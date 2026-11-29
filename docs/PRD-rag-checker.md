@@ -153,7 +153,7 @@ Replace the placeholder `ClaimChecker` (`frontend/src/lib/claimChecker.ts`, answ
   - sources grouped **Supports / Contradicts / Unclear**, each with title, section, trust badge, year, quote and link;
   - a "Needs your review" banner with the reason.
 - **Errors** map through `messageFor`.
-- **Review label** becomes: "Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev."
+- **Review label** becomes: "Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev. Possible transcription errors get a suggested correction from OpenAI." (the last sentence was added with the transcription suggestions, `docs/superpowers/specs/2026-11-28-transcription-suggestion-design.md`).
 
 ## Privacy
 - **Where claim text goes:** doctor claim sentences (and up to 2 previous doctor turns as context) go to OpenAI for embedding and the verdict, to TypeSafe (Jev), and to Supabase as the search text only on the v3 fallback path (with the local BM25 index, Supabase gets only the embedding and chunk ids).
