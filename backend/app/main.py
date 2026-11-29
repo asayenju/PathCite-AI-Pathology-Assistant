@@ -18,6 +18,7 @@ from app.schemas import PredictResponse
 from app.transcripts.router import router as transcripts_router
 from app.triage.router import default_jev_client_factory
 from app.triage.router import router as triage_router
+from app.triage.suggest import router as suggest_router
 
 logger = logging.getLogger("pathcite")
 
@@ -43,6 +44,8 @@ async def lifespan(app: FastAPI):
     app.state.check_search_factory = default_search_factory
     app.state.check_llm_factory = default_llm_factory
     app.state.check_jev_factory = default_jev_client_factory
+    # Luna for /triage/suggest (same OpenAI client as /check); tests swap in a fake.
+    app.state.suggest_llm_factory = default_llm_factory
     # A missing weights file only disables /predict (transcript import doesn't need it).
     # A present but mismatched or corrupt file is a real bug: startup still fails fast.
     try:
@@ -60,6 +63,7 @@ app = FastAPI(title="PathCite API", lifespan=lifespan)
 register_error_handlers(app)
 app.include_router(transcripts_router)
 app.include_router(triage_router)
+app.include_router(suggest_router)
 app.include_router(check_router)
 
 
