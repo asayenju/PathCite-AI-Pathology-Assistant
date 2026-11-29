@@ -261,6 +261,17 @@ An offline pipeline, not part of the API, that stores the cancer evidence the cl
 
 **Cost and size:** about 1.0M tokens for the semantic breakpoints (first run only) plus 2.3M for the chunks, so about $0.07 with `text-embedding-3-small` ($0.02/1M). The report prints the actual tokens and cost, documents and chunks per cancer and per source, and `corpus_stats()`. The stored corpus (2,151 documents, 9,543 chunks after the quality filter; `corpus_stats()` about 205 MB including not-yet-vacuumed space) is under the free plan's 500 MB.
 
+## Deploy (Railway)
+
+Project `pathcite` on Railway, region US East: a **Postgres** service (Postgres 18 with pgvector 0.8.7) and a **backend** service built from `backend/Dockerfile` (CPU-only torch, build context = repo root so the model weights are included; `.dockerignore` keeps everything else out).
+
+- Backend URL: https://backend-production-05107365.up.railway.app (the frontend's `frontend/.env.production` points at it).
+- Backend variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}` (private network), `OPEN_AI_KEY`, `OPEN_AI_VECTOR_KEY`, `JEV_KEY`, `RAILWAY_DOCKERFILE_PATH=backend/Dockerfile`, and `CORS_ORIGINS` (comma-separated browser origins allowed to call the API; empty means no CORS headers).
+- At start the container builds the BM25 keyword index from the database (`build_bm25_index.py --if-stale`, about 2 s), then runs uvicorn on `$PORT`.
+- Redeploy from the repo root: `railway up --service backend`.
+- Allow the deployed frontend: `railway variables --service backend --set "CORS_ORIGINS=https://<frontend-domain>"` (this redeploys).
+- Database setup was: create the roles `anon`, `authenticated`, `service_role`, run `supabase/migrations/*.sql` in order, `alter database railway set search_path = "$user", public, extensions`, then copy the data with `pg_dump --data-only -t public.documents -t public.chunks -t public.corpus_meta` from the local database into Railway's public TCP proxy URL (`DATABASE_PUBLIC_URL` on the Postgres service). Chunk ids are kept, so the BM25 index and eval gold ids still match.
+
 ## Tests
 
 ```

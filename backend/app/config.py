@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(REPO_ROOT / ".env", ".env"), extra="ignore")
 
     model_path: Path = DEFAULT_MODEL_PATH
+    # Comma-separated origins allowed to call the API from a browser (the deployed frontend). Empty: no CORS.
+    cors_origins: str = ""
     uncertain_threshold: float = 0.7
     max_upload_mb: int = 10
     max_image_pixels: int = 25_000_000  # ~5000x5000; guards against decompression bombs

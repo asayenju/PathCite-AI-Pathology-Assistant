@@ -25,13 +25,13 @@ describe('bundled sample transcripts (public/transcripts/index.json)', () => {
     expect(manifest.notice).toMatch(/synthetic/i)
   })
 
-  it('has 15 samples in 5 folders, the last being the checker test cases', () => {
+  it('has 15 samples in 5 folders, the checker test cases first', () => {
     expect(manifest.folders.map((f) => f.name)).toEqual([
+      'Checker test cases',
       'GI',
       'Breast',
       'Skin & blood',
       'Prostate & thyroid',
-      'Checker test cases',
     ])
     expect(items).toHaveLength(15)
   })
