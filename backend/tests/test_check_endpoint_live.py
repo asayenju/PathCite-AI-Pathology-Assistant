@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.check.llm import OpenAIResponsesClient, Usage
 from app.config import REPO_ROOT, Settings
+from app.corpus.store import missing_store_settings
 from app.main import app
 
 pytestmark = pytest.mark.check
@@ -35,9 +36,11 @@ LABELS = {"supported", "contradicted", "insufficient"}
 
 def test_check_live_three_claims(monkeypatch, tmp_path):
     settings = Settings(_env_file=ENV)
-    for name in ("openai_key", "openai_vector_key", "supabase_url", "supabase_secret_key"):
+    for name in ("openai_key", "openai_vector_key"):
         if not getattr(settings, name):
             pytest.skip(f"{name.upper()} is needed in {ENV}")
+    if missing_store_settings(settings):
+        pytest.skip(f"DATABASE_URL (or SUPABASE_URL + SUPABASE_SECRET_KEY) is needed in {ENV}")
     monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.pt"))
 
     clients: list[OpenAIResponsesClient] = []

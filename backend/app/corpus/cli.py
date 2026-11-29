@@ -31,6 +31,8 @@ from app.corpus.local_embedder import HashingEmbedder
 from app.corpus.plan import PLAN_FILE, PlanMismatch, load_or_build_plan, read_plan
 from app.corpus.quality import QualityFilterConfig, apply_quality_filter, format_quality_report
 from app.corpus.report import format_ingest_report, format_report
+from app.corpus.postgres import PostgresCorpus
+from app.corpus.store import missing_store_settings, open_corpus_store
 from app.corpus.supabase import SupabaseCorpus, SupabaseError
 
 DEFAULT_CORPUS_DIR = Path(__file__).resolve().parents[2] / ".cache" / "corpus"
@@ -80,25 +82,27 @@ class _ConfigError(Exception):
     pass
 
 
-def _clients(env: Path, openai_transport, supabase_transport, kwargs) -> tuple[OpenAIEmbedder, SupabaseCorpus]:
+def _clients(env: Path, openai_transport, supabase_transport,
+             kwargs) -> tuple[OpenAIEmbedder, SupabaseCorpus | PostgresCorpus]:  # fmt: skip
+    """The store is a direct Postgres connection when DATABASE_URL is set, else Supabase (app/corpus/store.py)."""
     if env != DEFAULT_ENV and not env.is_file():
         raise _ConfigError(f"no env file at {env}")
     settings = Settings(_env_file=env)
-    missing = [name for name, v in [("SUPABASE_URL", settings.supabase_url),
-                                    ("SUPABASE_SECRET_KEY", settings.supabase_secret_key),
-                                    ("OPEN_AI_VECTOR_KEY", settings.openai_vector_key)]
-               if v is None or not (v if isinstance(v, str) else v.get_secret_value()).strip()]  # fmt: skip
-    if missing:
-        raise _ConfigError(f"set {', '.join(missing)} in {env}")
-    embedder = OpenAIEmbedder.from_settings(settings, transport=openai_transport, **kwargs)
-    store = SupabaseCorpus(
-        settings.supabase_url, settings.supabase_secret_key.get_secret_value(), transport=supabase_transport, **kwargs
+    vector_key = settings.openai_vector_key
+    missing = missing_store_settings(settings) + (
+        [] if vector_key is not None and vector_key.get_secret_value().strip() else ["OPEN_AI_VECTOR_KEY"]
     )
+    if missing:
+        supabase = any(m.startswith("SUPABASE") for m in missing)
+        hint = " (or DATABASE_URL instead of the SUPABASE_* pair)" if supabase else ""
+        raise _ConfigError(f"set {', '.join(missing)} in {env}{hint}")
+    embedder = OpenAIEmbedder.from_settings(settings, transport=openai_transport, **kwargs)
+    store = open_corpus_store(settings, supabase_transport=supabase_transport, **kwargs)
     return embedder, store
 
 
 def _ingest(args, config: ChunkerConfig, quality: QualityFilterConfig, embedder: OpenAIEmbedder,
-            store: SupabaseCorpus) -> int:  # fmt: skip
+            store: SupabaseCorpus | PostgresCorpus) -> int:  # fmt: skip
     expected = meta_for(model=embedder.model, dims=embedder.dims, config_hash=config.config_hash())
     try:
         # Guards first: a refused run spends nothing on breakpoint embeddings.
@@ -137,7 +141,7 @@ def _ingest(args, config: ChunkerConfig, quality: QualityFilterConfig, embedder:
     return 1 if result.failed else 0
 
 
-def _refresh_bm25(store: SupabaseCorpus, directory: Path) -> None:
+def _refresh_bm25(store: SupabaseCorpus | PostgresCorpus, directory: Path) -> None:
     """Rebuild the claim checker's BM25 index if the stored corpus changed. Never fails the ingest."""
     print()
     try:
@@ -154,7 +158,7 @@ def _refresh_bm25(store: SupabaseCorpus, directory: Path) -> None:
     print("Restart the backend so /check loads it.")
 
 
-def _record_filter_hash(store: SupabaseCorpus, filter_hash: str, *, complete: bool) -> str:
+def _record_filter_hash(store: SupabaseCorpus | PostgresCorpus, filter_hash: str, *, complete: bool) -> str:
     """corpus_meta records the quality filter the stored corpus reflects. A different stored hash is not refused (the
     filter only removes chunks, and resume re-ingests the documents it changed); it's overwritten once a full run
     finishes with no failures."""

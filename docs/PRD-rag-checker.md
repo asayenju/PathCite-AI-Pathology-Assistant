@@ -60,6 +60,13 @@ Replace the placeholder `ClaimChecker` (`frontend/src/lib/claimChecker.ts`, answ
 - **Privacy:** on the v4 path Supabase receives only the embedding and chunk ids, not the key terms or the claim.
 - `/check`'s response is unchanged. The search eval has a `v4_bm25` variant (the cached v3 plan, BM25 keyword ids, `match_chunks_fused`) in the latency table.
 
+## v5 halfvec index
+
+**Why.** After v4 Supabase only does the vector search, but its HNSW index (`vector_cosine_ops` over 9,543 × 1536 float32) was 85 MB, more than the free tier's `shared_buffers`, so graph hops still read from disk.
+
+- **`supabase/migrations/20261128020000_halfvec_index.sql`:** HNSW on `embedding::halfvec(1536)` with `halfvec_cosine_ops` (~43 MB). `match_chunks_fused` and `match_chunks` order the vector list by `c.embedding::halfvec(1536) <=> query_embedding::halfvec(1536)` (it must match the index expression); the 0.35 floor and the returned similarity stay full precision. The old index is dropped; the column stays `vector(1536)`.
+- `hnsw.ef_search` stays at the default 40: it caps how many rows an HNSW scan returns, and the vector list asks for `candidates` = 40.
+
 ## How
 
 ### 1. Search (done: `supabase/migrations/20261127010000_match_chunks.sql`, cancer filter added by `20261128000000_match_chunks_filter.sql`, see [v3](#v3-search-speed-issue-55); keyword half moved to a local BM25 index with `20261128010000_match_chunks_bm25.sql`, see [v4](#v4-local-bm25-issue-56))

@@ -56,7 +56,10 @@ create table if not exists public.corpus_meta (
   value jsonb not null
 );
 
-create index if not exists chunks_embedding_hnsw on public.chunks using hnsw (embedding vector_cosine_ops);
+-- Half precision (halfvec) to halve the index so it fits in the free tier's memory; queries must order by
+-- c.embedding::halfvec(1536) <=> query::halfvec(1536) to use it (see 20261128020000_halfvec_index.sql).
+create index if not exists chunks_embedding_hnsw_half
+  on public.chunks using hnsw ((embedding::halfvec(1536)) halfvec_cosine_ops);
 create index if not exists chunks_fts_gin on public.chunks using gin (fts);
 create index if not exists chunks_cancers_gin on public.chunks using gin (cancers);
 

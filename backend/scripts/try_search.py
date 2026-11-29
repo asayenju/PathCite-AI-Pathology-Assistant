@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import Settings  # noqa: E402
 from app.corpus.embed import OpenAIEmbedder  # noqa: E402
-from app.corpus.supabase import SupabaseCorpus  # noqa: E402
+from app.corpus.store import missing_store_settings, open_corpus_store  # noqa: E402
 
 
 def main() -> int:
@@ -28,13 +28,14 @@ def main() -> int:
     args = parser.parse_args()
 
     settings = Settings()
-    if not (settings.supabase_url and settings.supabase_secret_key and settings.openai_vector_key):
-        print("Set SUPABASE_URL, SUPABASE_SECRET_KEY and OPEN_AI_VECTOR_KEY in the repo-root .env", file=sys.stderr)
+    if missing_store_settings(settings) or not settings.openai_vector_key:
+        print("Set OPEN_AI_VECTOR_KEY and DATABASE_URL (or SUPABASE_URL + SUPABASE_SECRET_KEY) in the repo-root .env",
+              file=sys.stderr)  # fmt: skip
         return 2
 
     with (
         OpenAIEmbedder.from_settings(settings) as embedder,
-        SupabaseCorpus(settings.supabase_url, settings.supabase_secret_key.get_secret_value()) as store,
+        open_corpus_store(settings) as store,
     ):
         vectors = embedder.embed(args.claims)
         for claim, vector in zip(args.claims, vectors):

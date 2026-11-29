@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # frontend, never logged.
     supabase_url: str | None = None
     supabase_secret_key: SecretStr | None = None
+    # A plain Postgres + pgvector with the same migrations (postgresql://user:pass@host:port/db). When set it wins
+    # over Supabase (app/corpus/store.py). Backend only, never logged.
+    database_url: SecretStr | None = None
 
     # RAG claim checker (docs/PRD-rag-checker.md): OpenAI Responses API for the Luna per-source stance.
     openai_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPEN_AI_KEY", "openai_key"))

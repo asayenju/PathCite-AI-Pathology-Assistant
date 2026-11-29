@@ -39,9 +39,10 @@ def test_header_comment_explains_why(raw):
     assert "issue #56" in head and "bm25" in head and "disk io" in head
 
 
-def test_is_the_latest_migration_and_older_files_still_exist():
+def test_runs_after_the_filter_migration_and_older_files_still_exist():
     names = sorted(p.name for p in MIGRATIONS.glob("*.sql"))
-    assert names[-1] == MIGRATION.name
+    assert MIGRATION.name in names
+    assert names.index(MIGRATION.name) > names.index("20261128000000_match_chunks_filter.sql")
     assert "20261128000000_match_chunks_filter.sql" in names
 
 
