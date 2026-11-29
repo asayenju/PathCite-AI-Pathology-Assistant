@@ -1,4 +1,5 @@
 import { API_BASE, PredictError, errorFromResponse, messageFor } from '@/lib/api'
+import { createLimiter, isAbort } from '@/lib/limiter'
 import type {
   CheckResult,
   CheckSource,
@@ -20,7 +21,6 @@ export const MAX_CONCURRENT_CHECKS = 4
 export const CHECK_RESPONSE_ERROR_MESSAGE = "The checker's answer couldn't be read. Try again."
 
 const abortError = () => new DOMException('The check was aborted.', 'AbortError')
-const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
 
 /**
  * The placeholder ClaimChecker (docs/PRD-jev-triage.md), kept for tests: after delayMs it answers `not_checked` for
@@ -111,50 +111,6 @@ export function parseCheckedResult(v: unknown): CheckedResult | null {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------ limiter */
-
-/**
- * Runs at most `max` tasks at once, first come first served. A queued task whose signal aborts is dropped from the
- * queue and rejects at once with an AbortError, without ever starting; a running task frees its slot when it
- * settles, however it settles.
- */
-function createLimiter(max: number) {
-  let active = 0
-  const queue: (() => void)[] = []
-
-  const pump = () => {
-    while (active < max && queue.length) queue.shift()!()
-  }
-
-  return function run<T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      if (signal.aborted) return reject(abortError())
-      const onAbort = () => {
-        const at = queue.indexOf(begin)
-        if (at >= 0) queue.splice(at, 1)
-        reject(abortError())
-      }
-      function begin() {
-        signal.removeEventListener('abort', onAbort)
-        active++
-        let pending: Promise<T>
-        try {
-          pending = task()
-        } catch (error) {
-          pending = Promise.reject(error)
-        }
-        pending.then(resolve, reject).finally(() => {
-          active--
-          pump()
-        })
-      }
-      signal.addEventListener('abort', onAbort, { once: true })
-      queue.push(begin)
-      pump()
-    })
-  }
-}
-
 /* ------------------------------------------------------------------------------------------------ HTTP */
 
 export interface HttpCheckerOptions {
@@ -201,7 +157,7 @@ export function createHttpClaimChecker({
   fetchImpl,
   maxConcurrent = MAX_CONCURRENT_CHECKS,
 }: HttpCheckerOptions = {}): ClaimChecker {
-  const limit = createLimiter(maxConcurrent)
+  const limit = createLimiter(maxConcurrent, abortError)
   const doFetch: typeof fetch = fetchImpl ?? ((input, init) => fetch(input, init))
   return (claim, signal) => limit(() => postCheck(claim, signal, doFetch), signal)
 }

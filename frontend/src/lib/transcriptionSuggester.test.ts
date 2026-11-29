@@ -4,7 +4,6 @@ import {
   MAX_CONCURRENT_SUGGESTIONS,
   SUGGEST_RESPONSE_ERROR_MESSAGE,
   createHttpSuggester,
-  defaultSuggester,
   parseSuggestion,
 } from './transcriptionSuggester'
 
@@ -78,10 +77,6 @@ describe('createHttpSuggester', () => {
     expect(init.method).toBe('POST')
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
     expect(JSON.parse(init.body as string)).toEqual(req)
-  })
-
-  it('the default suggester is an HTTP suggester', () => {
-    expect(typeof defaultSuggester).toBe('function')
   })
 
   it.each([
