@@ -419,14 +419,16 @@ def test_a_changed_filter_reingests_only_the_documents_it_changes_and_is_not_ref
     from dataclasses import replace
 
     lenient = replace(QualityFilterConfig(), nice_economic_headings=(), sandbox_title=r"^$")
-    monkeypatch.setattr(cli, "QualityFilterConfig", lambda: lenient)
     sb = FakePostgREST()
-    assert run(junk_corpus, sb, FakeOpenAI()) == 0
+    # A scoped patch, not monkeypatch.undo(): undo() also reverted the autouse bm25_dir redirect, so the second
+    # run rebuilt the real backend/.cache/corpus/bm25 index from this 5-chunk fixture corpus.
+    with monkeypatch.context() as m:
+        m.setattr(cli, "QualityFilterConfig", lambda: lenient)
+        assert run(junk_corpus, sb, FakeOpenAI()) == 0
     assert sb.meta["quality_filter_hash"] == lenient.filter_hash() != QF_HASH
     assert len(sb.chunks["nice:ta"]) == 2 and "wikidoc:sandbox" in sb.documents
     capsys.readouterr()
 
-    monkeypatch.undo()
     sb.ingested.clear()
     oa = FakeOpenAI()
     assert run(junk_corpus, sb, oa, "--prune") == 0
@@ -547,3 +549,37 @@ def test_a_failed_index_build_warns_but_keeps_the_ingest_exit_code(corpus, capsy
     assert run(corpus, sb, oa) == 0
     err = capsys.readouterr().err
     assert "BM25" in err and "build_bm25_index.py" in err
+
+
+# --- the suite never writes the real backend/.cache BM25 index (tests/conftest.py) ----------------------------------
+
+
+def _real_manifest_snapshot():
+    from .conftest import REAL_BM25_DIR
+
+    p = REAL_BM25_DIR / "manifest.json"
+    return (p.stat().st_mtime_ns, p.read_bytes()) if p.exists() else None
+
+
+def test_an_ingest_after_monkeypatch_undo_leaves_the_real_index_alone(corpus, monkeypatch, safe_cache):
+    """The old bug: monkeypatch.undo() dropped the bm25_dir redirect and the next run rebuilt the real index."""
+    from app.check.bm25 import Bm25Index
+
+    before = _real_manifest_snapshot()
+    monkeypatch.undo()  # the per-file redirect is gone; the conftest guard must still hold
+    sb, oa = FakePostgREST(), FakeOpenAI()
+    assert run(corpus, sb, oa) == 0
+    assert _real_manifest_snapshot() == before
+    assert len(Bm25Index.load(safe_cache / "corpus" / "bm25")) == sum(len(v) for v in sb.chunks.values())
+
+
+def test_saving_into_the_real_cache_is_refused(tmp_path):
+    from app.check.bm25 import Bm25Index, IndexRow
+
+    from .conftest import REAL_BM25_DIR
+
+    before = _real_manifest_snapshot()
+    index = Bm25Index.build([IndexRow(1, "", "melanoma", ())], {**GOOD_META, "quality_filter_hash": QF_HASH})
+    with pytest.raises(AssertionError, match="real cache"):
+        index.save(REAL_BM25_DIR)
+    assert _real_manifest_snapshot() == before
