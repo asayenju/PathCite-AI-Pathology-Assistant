@@ -47,6 +47,42 @@ Vue 3, TypeScript, Tailwind v4 and shadcn-vue, styled as a microscope bench.
 
 Details are in [`frontend/README.md`](frontend/README.md).
 
+## Evals
+
+The transcript fact checker has two live evals. Both use synthetic, AI-written test cases graded by an LLM judge or by AI-written gold labels, not by pathologists. Treat them as a way to compare variants, not as absolute accuracy.
+
+### Evidence search (`backend/evals/search/`)
+
+100 claims across 6 cancers (90 the corpus covers, 10 it doesn't), searched against the local Postgres + pgvector corpus (9,543 chunks). Luna grades each retrieved passage 0/1/2, where 2 means it directly settles the claim. Scored on the top 8 passages, which is what `/check` uses. Run on 2026-11-29: all 100 claims scored, 0 timeouts. Full report: [`backend/evals/search/results/2026-11-29T033201Z.md`](backend/evals/search/results/2026-11-29T033201Z.md).
+
+| Variant | What is searched | Hit@8 | Recall@8 | NDCG@8 | MRR | Search p50 / p95 |
+|---|---|---:|---:|---:|---:|---:|
+| `v1_hybrid_claim` | the raw claim, hybrid | 0.84 | 0.61 | 0.66 | 0.68 | 0.40 / 0.77 s |
+| `v2_hybrid_queries` | claim + Luna's queries, hybrid | 0.91 | 0.65 | 0.69 | 0.71 | 0.38 / 0.73 s |
+| `vec_claim` | the raw claim, vector only | 0.83 | 0.59 | 0.71 | 0.68 | 0.29 / 0.61 s |
+| `vec_queries` | claim + Luna's queries, vector only | 0.89 | 0.64 | 0.73 | 0.66 | 0.29 / 0.62 s |
+| `v3_terms_cancer` | Luna's key terms, cancer filter | 0.91 | 0.65 | 0.74 | 0.74 | 0.33 / 0.63 s |
+| **`v4_bm25`** (used by `/check`) | v3 plan, local BM25 keywords + vector | **0.93** | **0.72** | **0.78** | **0.74** | 0.31 / 0.63 s |
+
+- **Hit@8:** at least one grade-2 passage in the top 8. **Recall@8:** share of the known grade-2 passages found. **MRR:** 1 / rank of the first grade-2 passage. Recall only counts passages some variant retrieved, so it is optimistic.
+- **Claims the corpus doesn't cover:** no variant returned a grade-2 passage for any of the 10, which is the right outcome; those claims should come back "Not verified".
+- **By cancer (`v4_bm25`):** prostate and thyroid 1.00 hit, breast and melanoma 0.93, colorectal and lymphoma 0.87, the weakest corpus coverage.
+- **Latency** includes the OpenAI embedding call; the Postgres search itself takes about 10–30 ms.
+
+### Jev triage (`backend/evals/triage/`)
+
+Jev decides whether each doctor sentence is small talk, a medical claim or a possible transcription error. Shipped variant: `rule+criteria` (a local rule for short context-dependent replies, plus kind criteria in the prompt). Model `jev-1.14.0`, mean of 3 runs on 2026-11-28. Details: [`backend/evals/triage/README.md`](backend/evals/triage/README.md).
+
+| Set | Claim recall | Claim precision | Skip precision | Skip recall | Transcription recall |
+|---|---:|---:|---:|---:|---:|
+| Hard cases (76 tricky sentences) | 100% | 84.1% | 100% | 82.1% | n/a |
+| Checker-test transcripts (66 spans) | 100% | 100% | 100% | 100% | 100% |
+| Cancer-Myth statements (583 rows) | 100% | n/a | n/a | n/a | n/a |
+
+- **Claim recall is the number that matters most:** a missed claim is never fact-checked. Extra claims only cost a check.
+- **Weak spots on the hard cases:** plans stated as facts are skipped correctly only 66.7% of the time, and patient-specific results 91.7%. In both cases they're sent to the checker, which is the safe direction.
+- **Cancer-Myth** ([`Cancer-Myth/Cancer-Myth`](https://huggingface.co/datasets/Cancer-Myth/Cancer-Myth), CC-BY-4.0): every one of the 367 distinct myth statements was triaged as a claim.
+
 ## Run it
 
 Backend:
