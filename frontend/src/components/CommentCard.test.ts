@@ -177,21 +177,28 @@ describe('CommentCard: Jev transcription check', () => {
     expect(w.get('[data-testid="comment-details"] button').text()).toBe('Yes')
   })
 
-  it('collapses to "Not a claim" with the correction once a correction is small talk', () => {
+  it('collapses to the correction and "Not a claim" once a correction is small talk', () => {
     const w = mountCard(
       { ...triage('transcription', 'skip'), status: 'resolved', confirmed: false, correction: 'colon' },
       false,
       { answer: '<button type="button">Yes</button>' },
     )
-    expect(w.get('[data-testid="comment-status"]').text()).toBe('Not a claim')
-    expect(w.get('[data-testid="comment-correction"]').text()).toBe('Correction: “colon”')
+    expect(w.get('[data-testid="transcription-answered"]').text()).toBe('✓ Corrected to “colon” · Not a claim')
+    expect(w.find('[data-testid="comment-status"]').exists()).toBe(false)
     expect(w.find('button').exists()).toBe(false)
   })
 
-  it('collapses to "Not a claim" without a correction after Yes', () => {
+  it('collapses to "Confirmed as transcribed" after Yes', () => {
     const w = mountCard({ ...triage('transcription', 'skip'), status: 'resolved', confirmed: true })
-    expect(w.get('[data-testid="comment-status"]').text()).toBe('Not a claim')
-    expect(w.find('[data-testid="comment-correction"]').exists()).toBe(false)
+    expect(w.get('[data-testid="transcription-answered"]').text()).toBe('✓ Confirmed as transcribed · Not a claim')
+    expect(w.find('[data-testid="comment-status"]').exists()).toBe(false)
+  })
+
+  it('an answered transcription card renders its actions slot collapsed (where Undo goes)', () => {
+    const w = mountCard({ ...triage('transcription', 'skip'), status: 'resolved', confirmed: true }, false, {
+      actions: '<button type="button">Undo</button>',
+    })
+    expect(w.get('button').text()).toBe('Undo')
   })
 
   it('a transcription card resolved by hand keeps the Resolved badge', () => {

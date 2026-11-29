@@ -98,6 +98,70 @@ describe('CommentActions', () => {
     expect(w.emitted('reopen')).toHaveLength(1)
   })
 
+  describe('answered transcription cards', () => {
+    const transcription = (base: 'claim' | 'skip' = 'skip'): Partial<ReviewThread> => ({
+      verdict: 'transcription',
+      issue: null,
+      triage: { kind: 'transcription', base_kind: base, p_claim: 0.9, p_asr: 0.8 },
+    })
+
+    it('resolved via a correction: Undo instead of Reopen, named "Undo correction"', async () => {
+      const w = mountActions({ ...transcription(), status: 'resolved', confirmed: false, correction: 'colon' })
+      expect(w.find('[data-testid="reopen"]').exists()).toBe(false)
+      const undo = w.get('[data-testid="undo-answer"]')
+      expect(undo.text()).toBe('Undo')
+      expect(undo.attributes('aria-label')).toBe('Undo correction')
+      expect(undo.attributes('type')).toBe('button')
+      await undo.trigger('click')
+      expect(w.emitted('undo')).toHaveLength(1)
+      expect(w.emitted('reopen')).toBeUndefined()
+    })
+
+    it('resolved via Yes: Undo named "Undo answer"', () => {
+      const w = mountActions({ ...transcription(), status: 'resolved', confirmed: true })
+      expect(w.find('[data-testid="reopen"]').exists()).toBe(false)
+      expect(w.get('[data-testid="undo-answer"]').attributes('aria-label')).toBe('Undo answer')
+    })
+
+    it('became a claim: Resolve and Disagree stay, with Undo', async () => {
+      const w = mountActions({
+        ...transcription('claim'),
+        verdict: 'claim',
+        confirmed: false,
+        correction: 'colon',
+        checkedAs: 'colon',
+        checkStatus: 'checking',
+      })
+      expect(w.find('[data-testid="resolve"]').exists()).toBe(true)
+      expect(w.find('[data-testid="disagree"]').exists()).toBe(true)
+      expect(w.find('[data-testid="reopen"]').exists()).toBe(false)
+      await w.get('[data-testid="undo-answer"]').trigger('click')
+      expect(w.emitted('undo')).toHaveLength(1)
+    })
+
+    it('became a claim and was resolved by hand: Undo replaces Reopen', () => {
+      const w = mountActions({ ...transcription('claim'), verdict: 'claim', status: 'resolved', confirmed: true })
+      expect(w.find('[data-testid="reopen"]').exists()).toBe(false)
+      expect(w.get('[data-testid="undo-answer"]').attributes('aria-label')).toBe('Undo answer')
+    })
+
+    it('Reopen stays for fact-check comments, triaged claims and unanswered transcription cards', () => {
+      for (const over of [
+        { status: 'resolved' as const },
+        {
+          verdict: 'claim' as const,
+          status: 'resolved' as const,
+          triage: { kind: 'claim' as const, base_kind: 'claim' as const, p_claim: 0.9, p_asr: 0.05 },
+        },
+        { ...transcription(), status: 'resolved' as const },
+      ]) {
+        const w = mountActions(over)
+        expect(w.find('[data-testid="reopen"]').exists()).toBe(true)
+        expect(w.find('[data-testid="undo-answer"]').exists()).toBe(false)
+      }
+    })
+  })
+
   it('clicks and Enter on the buttons do not activate the surrounding card', async () => {
     const comment = thread()
     const w = mount(CommentCard, {

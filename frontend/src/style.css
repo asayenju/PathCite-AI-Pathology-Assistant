@@ -122,6 +122,33 @@
   .review-marker-leave {
     transition: opacity var(--review-marker-ms, 180ms) ease-out;
   }
+
+  /*
+   * A transcript entering the Transcripts view (TranscriptDrop's <Transition mode="out-in">): the panel fades and
+   * slides up, then the blocks marked data-panel-step fade in behind it, 70ms apart; the transcript it replaces fades
+   * out quickly first. Timings mirror PANEL_* in src/lib/reviewMotion.ts, which sets the Transition's duration.
+   * Each block moves as one, so the review margin's anchors and cards always share the same offset.
+   */
+  .transcript-panel-enter-active {
+    animation: transcript-panel-in 300ms ease-out both;
+  }
+
+  .transcript-panel-enter-active [data-panel-step] {
+    animation: reading-in 300ms ease-out both;
+  }
+
+  .transcript-panel-enter-active [data-panel-step="1"] {
+    animation-delay: 70ms;
+  }
+
+  .transcript-panel-enter-active [data-panel-step="2"] {
+    animation-delay: 140ms;
+  }
+
+  /* An animation, not a transition: the panel's own transition-shadow (the sample drop ring) would override it. */
+  .transcript-panel-leave-active {
+    animation: transcript-panel-out 150ms ease-in both;
+  }
 }
 
 @keyframes review-card-in {
@@ -136,6 +163,23 @@
 }
 
 /* No `to`: it settles on the highlight's own colours, so the text itself never fades. */
+@keyframes transcript-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes transcript-panel-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes review-mark-in {
   from {
     background-color: transparent;
@@ -179,7 +223,10 @@
   .ring-pulse,
   .review-card-in,
   .review-mark-in,
-  .review-marker-in {
+  .review-marker-in,
+  .transcript-panel-enter-active,
+  .transcript-panel-enter-active [data-panel-step],
+  .transcript-panel-leave-active {
     animation: none;
   }
 

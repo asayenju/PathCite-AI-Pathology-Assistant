@@ -36,3 +36,19 @@ export function reviewMotionStyle(): Record<string, string> {
     '--review-marker-ms': `${MARKER_TRANSITION_MS}ms`,
   }
 }
+
+/**
+ * A transcript entering the Transcripts view (TranscriptDrop): the panel fades and slides up, its blocks (roles, then
+ * the conversation) follow PANEL_STAGGER_MS apart; the transcript it replaces fades out first. style.css mirrors these.
+ */
+export const PANEL_ENTER_MS = 300
+export const PANEL_STAGGER_MS = 70
+export const PANEL_LEAVE_MS = 150
+/** The last staggered block of the panel. */
+const PANEL_LAST_STEP = 2
+
+/** The panel's <Transition :duration>: long enough for its last block, none at all with reduced motion. */
+export function panelTransitionDuration(): { enter: number; leave: number } | number {
+  if (prefersReducedMotion()) return 0
+  return { enter: PANEL_ENTER_MS + PANEL_STAGGER_MS * PANEL_LAST_STEP, leave: PANEL_LEAVE_MS }
+}

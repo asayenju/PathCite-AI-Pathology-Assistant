@@ -574,6 +574,30 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     await correctTranscription(id, c.lunaSuggestion.text)
   }
 
+  /**
+   * Undo on an answered transcription card (Yes, or a correction that went through, whether it ended resolved or
+   * became a claim): aborts the claim's check, if any, and puts the card back to unanswered. Luna's suggestion is
+   * kept, so no new request is made. Ignored for anything else.
+   */
+  function undoTranscriptionAnswer(id: string) {
+    const c = find(id)
+    if (!c || c.triage?.kind !== 'transcription' || c.confirmed === null) return
+    checkControllers.get(id)?.abort()
+    checkControllers.delete(id)
+    c.verdict = 'transcription'
+    c.status = 'open'
+    c.disagreeReason = null
+    c.confirmed = null
+    c.correction = null
+    c.checkedAs = null
+    c.correctionSource = null
+    c.correctionError = null
+    c.correctionPending = false
+    c.checkStatus = null
+    c.checkError = null
+    c.check = null
+  }
+
   function resolve(id: string) {
     const c = find(id)
     if (!c) return
@@ -749,6 +773,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     confirmTranscription,
     correctTranscription,
     acceptSuggestion,
+    undoTranscriptionAnswer,
     nextIssue,
     prevIssue,
     exportReview,
