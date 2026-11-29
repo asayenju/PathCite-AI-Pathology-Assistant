@@ -49,6 +49,12 @@ const MESSAGES: Record<string, string> = {
   check_rate_limited: 'The fact-checker is being rate-limited. Wait a minute, then try again.',
   check_upstream_error: "OpenAI, TypeSafe or Supabase didn't answer in time or sent a bad answer. Try again.",
   invalid_check_request: "This claim couldn't be sent to the checker: it is empty or too long.",
+  // Luna transcription suggestions (POST /triage/suggest).
+  suggest_unavailable:
+    "Luna's suggestions aren't available right now: the server is missing its OpenAI key. Set it in the root .env and restart uvicorn.",
+  suggest_rate_limited: 'Luna is being rate-limited. Wait a minute, then try again.',
+  suggest_upstream_error: "OpenAI (Luna) didn't answer in time or sent a bad answer. Try again.",
+  invalid_suggest_request: "This sentence couldn't be sent to Luna: it is empty or too long.",
 }
 
 /** Every backend error code with a message, for tests. */
