@@ -35,6 +35,10 @@ This replaces the hand-written mock as the Review source for every transcript, u
   - It splits on `.?!` followed by whitespace. It does not split after abbreviations (Dr., Mr., Mrs., Ms., e.g., i.e., vs., approx.), inside decimals (`1.2 mm`), after ellipses or after initials.
   - Unpunctuated runs over 40 words (common in WhisperX output) are cut at the nearest comma or conjunction, or at 40 words as a last resort.
   - Spans with no letters, or made only of fillers (`um`, `okay`, `mm-hmm`), are skipped locally and never sent to Jev.
+  - Short replies are skipped locally too (issue #57). A short reply has at most 4 words, every word from a small
+    allow-list of content-free words, and no digit: "Nobody does.", "That's normal.", "Most people do.". Patient
+    turns are never sent, so Jev can't see what such a reply refers to, and the checker can't check it. Any other
+    word, or a number, keeps the span ("Melanoma can spread.", "HER2 is a protein.").
 - **`jev.py`**: a thin `httpx` client for `POST https://api.typesafe.ai/v1/systemone` with `Authorization: Bearer`.
   - It retries `429` at most twice, following `retry-after`, then raises `JevRateLimited`.
   - A timeout or 5xx raises `JevUnavailable`. A 401 maps to `triage_unavailable`.
@@ -45,6 +49,7 @@ This replaces the hand-written mock as the Review source for every transcript, u
     - `kind_<i>`, a **Choice** between `small_talk` and `medical_claim`. The option descriptions define the line:
       - **Claim:** a general medical fact that the literature could confirm or refute. This includes a general fact used to justify a conclusion about the patient, a hedged general fact ("this usually means…"), and a myth that is mentioned in order to correct it.
       - **Small talk:** greetings, empathy, questions to the patient, scheduling and logistics, plans and recommendations, and a patient-specific result with no general assertion ("your biopsy shows…").
+      - Since issue #57, both definitions also say that a brief reply whose meaning depends on words not shown (the patient's line) is not a claim, and that a claim must be understandable on its own from the span plus the doctor's own turns.
     - `asr_<i>`, a **Noul**: "Does this span contain a word speech-to-text likely got wrong: a non-word, a misspelled or out-of-place medical term, or a homophone that makes no sense here?" Word confidences are a hint, not the deciding factor.
 
     A span can be both a claim and garbled, which is why there are two questions rather than one three-way choice.
@@ -93,7 +98,7 @@ This replaces the hand-written mock as the Review source for every transcript, u
   - A transcription card has `confirm()` and `correct(text)`:
     - **Yes** turns the span into its `base_kind`. A claim goes to the checker; small talk is resolved.
     - **No** opens a text box. The typed text goes to `/api/triage/span`. If it's a claim, the card shows "Checked as: '…'" and goes to the checker; otherwise it is resolved.
-    - The transcript text is never edited.
+    - The stored transcript text is never edited; corrections are shown inline (see "Luna suggestion" below).
   - Disagree stays, because "this isn't a claim" is useful eval data. Reply is hidden on triage cards, because Jev can't write answers.
   - The export adds `kind`, `p_claim`, `p_asr`, the Yes/No answer, the correction text and the Jev `model`.
 - **UI**:
@@ -108,6 +113,17 @@ This replaces the hand-written mock as the Review source for every transcript, u
 - **Planted transcription errors.** One per scenario, in a doctor line, with the `intended` word, and low confidence wherever the vendor format has confidences. Examples: "colin" for colon, "breast low" for Breslow, "glee son" for Gleason. OpenAI diarized has no confidences, so those samples test text-only detection.
 - **Triage gold labels.** Every doctor sentence gets `skip | claim | transcription`. Keyed spans are claims, and unkeyed fact sentences such as "Staging tells us how deep the tumor goes…" are listed as claims explicitly. The labels are written to `backend/evals/triage/keys/<id>.json`, outside `public/`.
 - The three mock files' quotes are updated so the mock tests still pass. The "synthetic, needs pathologist review" notice stays.
+
+## Luna suggestion (added later)
+
+Spec: `docs/superpowers/specs/2026-11-28-transcription-suggestion-design.md`.
+
+- Every `transcription` comment asks `POST /triage/suggest` (`app/triage/suggest.py`; GPT-6 Luna, `CHECKER_MODEL`) for the most likely intended wording, changing as few words as possible ("breast low" → "Breslow"). Body `{turn_id, quote, context}`: the flagged sentence and up to 2 previous doctor turns, same limits as `/check`. Nothing is logged.
+- The frontend (`lib/transcriptionSuggester.ts`) runs at most 4 at once; queued ones abort without starting, and Clear / a new import / Edit roles abort them all.
+- The card offers **Use suggestion** (sent through the same `/triage/span` path as a typed correction), **Yes, it's correct** and **No, type it** (prefilled). A suggestion equal to the quote counts as "correct as written". A failed suggestion shows "No suggestion available" and the card works as before. Luna never applies a correction by itself.
+- The stored text and offsets never change; an accepted correction is shown inline, the original in `<del>` and the correction in `<ins>`.
+- The export adds `luna_suggestion`, `luna_suggestion_changed`, `luna_suggestion_reason`, `luna_suggestion_model` and `correction_source` (`luna` when the suggestion is submitted unedited, `user` otherwise).
+- The review label becomes "Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev. Possible transcription errors get a suggested correction from OpenAI."
 
 ## Edge cases
 - **Turns with nothing to send:** empty turns, filler-only turns, and turns where every span is skipped locally make no Jev call but still emit `turn_started` and `turn_done`.
@@ -163,6 +179,7 @@ PubMed/Supabase retrieval and real verdicts (next PRD), checking plans or recomm
    - Each `source_myth` statement is triaged as a single span; rows that only say "From physicians." are skipped.
    - Asserts claim recall ≥ 0.95, and the misses are listed in the report.
    - The dataset is cached in `backend/.cache/` and never committed. Its expert corrections are kept for the checker PRD.
+3. **Hard cases** (issue #57). `backend/evals/triage/hard_cases.jsonl` has 76 synthetic rows: context-dependent replies, patient results, plans phrased as facts, and hedged, short and in-reply general facts. They run through the production per-turn path, and the checker-test transcripts are scored in the same report. `JEV_EVAL_VARIANT` compares the short-reply rule and the criteria notes without code edits. The results are in `backend/evals/triage/README.md`.
 
 **Manual:** put `JEV_KEY` in the root `.env`, then run uvicorn and `npm run dev`. Review the CRC sample and check:
 - the greeting isn't highlighted

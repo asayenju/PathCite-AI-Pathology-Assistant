@@ -8,3 +8,14 @@ pillow
 python-multipart
 pydantic-settings
 httpx
+# Corpus ingest (app/corpus/)
+langchain-text-splitters==1.2.0
+tiktoken==0.14.0
+numpy==2.5.5
+datasketch==2.0.0
+# Claim checker keyword search (app/check/bm25.py, issue #56)
+bm25s==0.3.17
+PyStemmer==3.1.0
+# Direct Postgres corpus store (app/corpus/postgres.py), used when DATABASE_URL is set
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3

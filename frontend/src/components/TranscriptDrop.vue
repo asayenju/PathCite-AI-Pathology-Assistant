@@ -28,8 +28,9 @@ import TranscriptionAnswer from './TranscriptionAnswer.vue'
  * roles. Memory only. Without a manifest the sample folders are simply not shown.
  *
  * With at least one doctor, "Review with agent" streams Jev triage of the doctor turns (POST /api/triage, see
- * docs/PRD-jev-triage.md) for any transcript, samples and uploads alike: claims go to the (stub) claim checker and
- * possible transcription errors ask the doctor "Is this correct?". Only doctor turns are sent. Clear, a new file or
+ * docs/PRD-jev-triage.md) for any transcript, samples and uploads alike: claims go to the RAG claim checker
+ * (POST /api/check, docs/PRD-rag-checker.md) and possible transcription errors ask the doctor "Is this correct?".
+ * Only doctor turns are sent. Clear, a new file or
  * sample, and a role change discard the review. The hand-written mock in src/mocks/review is test data only.
  */
 const props = withDefaults(defineProps<{ manifest?: TranscriptManifest | null }>(), { manifest: null })
@@ -71,6 +72,7 @@ const {
   canReply,
   confirmTranscription,
   correctTranscription,
+  acceptSuggestion,
   nextIssue,
   prevIssue,
   exportReview,
@@ -145,10 +147,30 @@ function onConfirm(id: string) {
 }
 
 async function onCorrect(id: string, text: string) {
-  await correctTranscription(id, text)
-  // On failure the form stays, with focus in it and the error shown.
-  if (comments.value.find((c) => c.id === id)?.correctionError) return
+  await afterCorrection(id, correctTranscription(id, text))
+}
+
+async function onAcceptSuggestion(id: string) {
+  await afterCorrection(id, acceptSuggestion(id), true)
+}
+
+async function afterCorrection(id: string, done: Promise<void>, fromSuggestion = false) {
+  await done
+  if (comments.value.find((c) => c.id === id)?.correctionError) {
+    // A typed correction's form stays, with focus in it and the error shown. Use suggestion has no form, and its button
+    // was disabled while pending (browsers then drop focus to <body>), so put focus back on it, or on the card.
+    if (fromSuggestion) await focusUseSuggestion(id)
+    return
+  }
   await keepFocusOnCard(id)
+}
+
+async function focusUseSuggestion(id: string) {
+  await nextTick()
+  const card = document.getElementById(`comment-${id}`)
+  const button = card?.querySelector<HTMLElement>('[data-testid="transcription-use-suggestion"]')
+  if (button) button.focus()
+  else card?.focus({ preventScroll: true })
 }
 
 function onExport() {
@@ -352,6 +374,7 @@ function onPick(event: Event) {
                       :comment="comment"
                       @confirm="onConfirm(comment.id)"
                       @correct="onCorrect(comment.id, $event)"
+                      @accept-suggestion="onAcceptSuggestion(comment.id)"
                     />
                   </template>
                 </ReviewMargin>

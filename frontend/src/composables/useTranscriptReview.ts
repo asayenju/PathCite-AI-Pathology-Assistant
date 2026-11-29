@@ -3,7 +3,10 @@ import { PredictError } from '@/lib/api'
 import { defaultClaimChecker } from '@/lib/claimChecker'
 import { defaultSpanTriager } from '@/lib/jevReviewSource'
 import { reviewExportNotice, reviewFilename } from '@/lib/review'
+import { defaultSuggester } from '@/lib/transcriptionSuggester'
+import type { TranscriptionSuggester, TranscriptionSuggestion } from '@/lib/transcriptionSuggester'
 import type {
+  CheckedResult,
   CheckResult,
   ClaimChecker,
   ClarifySource,
@@ -30,10 +33,14 @@ export interface ThreadMessage {
 }
 
 /**
- * A claim's check: `checking` while the ClaimChecker runs, then the checker's status (only `not_checked` while it
- * is a stub), or `error` if it failed. A check aborted by stop() ends as `not_checked`.
+ * A claim's check: `checking` while the ClaimChecker runs, then the checker's status (`checked`, with the result in
+ * `check`; `not_checked` from the test stub), or `error` if it failed. A check aborted by stop() ends as
+ * `not_checked`.
  */
 export type CheckStatus = 'checking' | CheckResult['status'] | 'error'
+
+/** A checked result in the export: the CheckedResult without its `status` (that is `check_status`). */
+export type ExportedCheck = Omit<CheckedResult, 'status'>
 
 /**
  * A received comment plus what the person did with it. The triage fields (confirmed … checkError) are null/false on
@@ -58,7 +65,26 @@ export type ReviewThread = ReviewComment & {
   checkStatus: CheckStatus | null
   /** Message for checkStatus `error`. */
   checkError: string | null
+  /**
+   * The checker's answer when checkStatus is `checked`, else null. The comment's own `verdict` stays `claim`: the
+   * check verdict (accurate … disputed) is what the card shows.
+   */
+  check: CheckedResult | null
+  /**
+   * Luna's guess at what was said, for transcription comments; null until it arrives (or if it failed). Not the
+   * fact-check `suggestion` string. Kept even when it arrives after the card was answered (for the export).
+   */
+  lunaSuggestion: TranscriptionSuggestion | null
+  /** The Luna suggestion request: loading, ready (lunaSuggestion set) or failed. Null for non-transcription comments. */
+  suggestionStatus: SuggestionStatus | null
+  /**
+   * Set when a correction goes through: `luna` if the submitted text is Luna's changed suggestion (trimmed), else
+   * `user`. Null otherwise.
+   */
+  correctionSource: 'luna' | 'user' | null
 }
+
+export type SuggestionStatus = 'loading' | 'ready' | 'failed'
 
 /** The triage state of a comment nobody has answered: what every received comment starts with. */
 export const EMPTY_TRIAGE_STATE = {
@@ -69,6 +95,10 @@ export const EMPTY_TRIAGE_STATE = {
   correctionError: null,
   checkStatus: null,
   checkError: null,
+  check: null,
+  lunaSuggestion: null,
+  suggestionStatus: null,
+  correctionSource: null,
 } as const satisfies Partial<ReviewThread>
 
 export interface ReviewExport {
@@ -98,6 +128,15 @@ export interface ReviewExport {
     correction: string | null
     checked_as: string | null
     check_status: CheckStatus | null
+    /** The checker's verdict, issue, suggestion, review flags, sources and model ids; null unless checked. */
+    check: ExportedCheck | null
+    /** Luna's suggestion for a transcription comment: its text, changed flag, reason and model; null without one. */
+    luna_suggestion: string | null
+    luna_suggestion_changed: boolean | null
+    luna_suggestion_reason: string | null
+    luna_suggestion_model: string | null
+    /** Whether the correction was Luna's suggestion or typed by the person; null without a correction. */
+    correction_source: 'luna' | 'user' | null
   }[]
 }
 
@@ -108,10 +147,12 @@ export interface UseTranscriptReviewOptions {
   clarify?: ClarifySource
   /** `source` field of the export, e.g. "jev" or "mock". */
   sourceName?: string
-  /** Checks claims. Defaults to the stub (lib/claimChecker.ts). */
+  /** Checks claims. Defaults to the HTTP checker, POST /api/check (lib/claimChecker.ts). */
   checker?: ClaimChecker
   /** Triages a typed correction. Defaults to POST /api/triage/span (lib/jevReviewSource.ts). */
   triageSpan?: SpanTriager
+  /** Suggests what a transcription comment's sentence said. Defaults to POST /api/triage/suggest. */
+  suggester?: TranscriptionSuggester
 }
 
 export const REVIEW_ERROR_MESSAGE = 'The review stopped because of an error. Try again.'
@@ -123,6 +164,17 @@ const CONTEXT_TURNS = 2
 const NO_SOURCE_MESSAGE = "Agent review isn't available for this transcript yet."
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
+
+/** A plain copy of a check for the export (no reactive proxies, no `status`). */
+function exportedCheck({ status: _status, ...check }: CheckedResult): ExportedCheck {
+  return {
+    ...check,
+    review_reasons: [...check.review_reasons],
+    search_queries: [...check.search_queries],
+    confidence: check.confidence ? { ...check.confidence } : null,
+    sources: check.sources.map((s) => ({ ...s })),
+  }
+}
 
 /**
  * Runs an agent review over roled turns and holds the comments and the person's responses to them.
@@ -148,6 +200,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
 
   const checker = options.checker ?? defaultClaimChecker
   const triager = options.triageSpan ?? defaultSpanTriager
+  const suggester = options.suggester ?? defaultSuggester
 
   /** Turn id → position in the transcript given to start(); turns only seen in events go after, in arrival order. */
   let turnIndex = new Map<string, number>()
@@ -158,6 +211,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
   /** Comment id → its running check / correction. An answer only lands if its controller is still the one here. */
   const checkControllers = new Map<string, AbortController>()
   const correctionControllers = new Map<string, AbortController>()
+  const suggestionControllers = new Map<string, AbortController>()
   let messageSeq = 0
 
   const hasResults = computed(() => comments.value.length > 0)
@@ -218,13 +272,19 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     correctionControllers.clear()
   }
 
-  /** Everything start() and reset() throw away: the run, replies, checks and corrections. */
+  function abortSuggestions() {
+    for (const controller of suggestionControllers.values()) controller.abort()
+    suggestionControllers.clear()
+  }
+
+  /** Everything start() and reset() throw away: the run, replies, checks, corrections and suggestions. */
   function abortAll() {
     runController?.abort()
     runController = null
     abortReplies()
     abortChecks(false)
     abortCorrections()
+    abortSuggestions()
   }
 
   function clearResults() {
@@ -257,6 +317,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     checkControllers.set(id, controller)
     c.checkStatus = 'checking'
     c.checkError = null
+    c.check = null
     const claim = { turn_id: c.turn_id, quote: c.checkedAs ?? c.quote, context: previousDoctorTurns(c.turn_id) }
     // Looked up again on settle: stop/reset/start may have replaced the check or the comments meanwhile.
     const settle = (update: (c: ReviewThread) => void) => {
@@ -272,7 +333,11 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
       pending = Promise.reject(error)
     }
     pending.then(
-      (result) => settle((t) => (t.checkStatus = result.status)),
+      (result) =>
+        settle((t) => {
+          t.checkStatus = result.status
+          t.check = result.status === 'checked' ? result : null
+        }),
       (error) =>
         settle((t) => {
           if (isAbort(error)) {
@@ -280,7 +345,44 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
             return
           }
           t.checkStatus = 'error'
-          t.checkError = CHECK_ERROR_MESSAGE
+          t.checkError = error instanceof PredictError ? error.message : CHECK_ERROR_MESSAGE
+        }),
+    )
+  }
+
+  /**
+   * Asks Luna what a transcription comment's sentence said: loading, then ready or failed. Only the suggestion fields
+   * change, so a card answered meanwhile keeps its answer.
+   */
+  function startSuggestion(id: string) {
+    const c = find(id)
+    if (!c) return
+    const controller = new AbortController()
+    suggestionControllers.set(id, controller)
+    c.suggestionStatus = 'loading'
+    const req = { turn_id: c.turn_id, quote: c.quote, context: previousDoctorTurns(c.turn_id) }
+    // Looked up again on settle: reset/start may have replaced the comments meanwhile.
+    const settle = (update: (c: ReviewThread) => void) => {
+      if (suggestionControllers.get(id) !== controller || controller.signal.aborted) return
+      suggestionControllers.delete(id)
+      const current = find(id)
+      if (current) update(current)
+    }
+    let pending: Promise<TranscriptionSuggestion>
+    try {
+      pending = suggester(req, controller.signal)
+    } catch (error) {
+      pending = Promise.reject(error)
+    }
+    pending.then(
+      (suggestion) =>
+        settle((t) => {
+          t.lunaSuggestion = suggestion
+          t.suggestionStatus = 'ready'
+        }),
+      () =>
+        settle((t) => {
+          t.suggestionStatus = 'failed'
         }),
     )
   }
@@ -305,6 +407,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
           ...EMPTY_TRIAGE_STATE,
         })
         if (event.comment.verdict === 'claim') startCheck(event.comment.id)
+        else if (event.comment.verdict === 'transcription') startSuggestion(event.comment.id)
         break
       case 'span_skipped':
         skippedSpans.value++
@@ -376,13 +479,14 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     runController?.abort()
     runController = null
     abortChecks(true)
+    // Suggestions, like corrections, are deliberately not aborted: only reset/start/unmount (abortAll) abort them.
     currentTurnId.value = null
     status.value = 'stopped'
   }
 
   /**
-   * Invalidation (Clear, a new import, Edit roles): aborts the run and every pending reply, check and correction,
-   * then clears to idle.
+   * Invalidation (Clear, a new import, Edit roles): aborts the run and every pending reply, check, correction and
+   * suggestion, then clears to idle.
    */
   function reset() {
     abortAll()
@@ -440,6 +544,8 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
       t.correctionPending = false
       t.confirmed = false
       t.correction = typed
+      const luna = t.lunaSuggestion
+      t.correctionSource = luna?.changed && luna.text.trim() === typed ? 'luna' : 'user'
       if (result.kind === 'claim') {
         t.verdict = 'claim'
         t.checkedAs = typed
@@ -456,6 +562,16 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     } finally {
       if (correctionControllers.get(id) === controller) correctionControllers.delete(id)
     }
+  }
+
+  /**
+   * "Use suggestion": submits Luna's suggestion as the correction (correctTranscription). Does nothing unless the
+   * suggestion is ready and changed.
+   */
+  async function acceptSuggestion(id: string): Promise<void> {
+    const c = find(id)
+    if (!c || c.suggestionStatus !== 'ready' || !c.lunaSuggestion?.changed) return
+    await correctTranscription(id, c.lunaSuggestion.text)
   }
 
   function resolve(id: string) {
@@ -591,6 +707,12 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
           correction: c.correction,
           checked_as: c.checkedAs,
           check_status: c.checkStatus,
+          check: c.check ? exportedCheck(c.check) : null,
+          luna_suggestion: c.lunaSuggestion?.text ?? null,
+          luna_suggestion_changed: c.lunaSuggestion?.changed ?? null,
+          luna_suggestion_reason: c.lunaSuggestion?.reason ?? null,
+          luna_suggestion_model: c.lunaSuggestion?.model ?? null,
+          correction_source: c.correctionSource,
         })),
       },
     }
@@ -626,6 +748,7 @@ export function useTranscriptReview(options: UseTranscriptReviewOptions = {}) {
     canReply,
     confirmTranscription,
     correctTranscription,
+    acceptSuggestion,
     nextIssue,
     prevIssue,
     exportReview,

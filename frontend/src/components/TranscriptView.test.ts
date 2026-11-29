@@ -279,6 +279,95 @@ describe('TranscriptView Jev triage highlights', () => {
   })
 })
 
+describe('TranscriptView transcription corrections (display only)', () => {
+  const text = 'Staging tells us a lot. Your sigmoid colin is fine.'
+  const simple: TranscriptTurn[] = [
+    { id: 't1', speaker: 'S1', start: null, end: null, text, is_final: true, words: [], min_confidence: null },
+  ]
+  // "sigmoid colin" is 29..42.
+  const thread = (id: string, kind: 'claim' | 'transcription', start: number, end: number, over: Partial<ReviewThread> = {}): ReviewThread => ({
+    id,
+    turn_id: 't1',
+    quote: text.slice(start, end),
+    start,
+    end,
+    verdict: kind,
+    issue: null,
+    suggestion: null,
+    source: null,
+    triage: { kind, base_kind: 'claim', p_claim: 0.9, p_asr: kind === 'transcription' ? 0.9 : 0.1 },
+    status: 'open',
+    disagreeReason: null,
+    thread: [],
+    ...EMPTY_TRIAGE_STATE,
+    ...over,
+  })
+  const corrected = (over: Partial<ReviewThread> = {}) =>
+    thread('t1:29', 'transcription', 29, 42, { status: 'resolved', confirmed: false, correction: 'sigmoid colon', ...over })
+  const mountWith = (comments: ReviewThread[]) =>
+    mount(TranscriptView, { props: { turns: simple, roles: { S1: 'doctor' }, comments } })
+  const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+  it('strikes the original through and shows the correction after it', () => {
+    const w = mountWith([corrected()])
+    const dels = w.findAll('del[data-testid="transcript-original"]')
+    expect(dels).toHaveLength(1)
+    expect(dels[0]!.text()).toContain('sigmoid colin')
+    const ins = w.findAll('ins[data-testid="transcript-correction"]')
+    expect(ins).toHaveLength(1)
+    expect(ins[0]!.text()).toBe('sigmoid colon')
+    expect(follows(dels[0]!.element, ins[0]!.element)).toBe(true)
+    // The text after the span follows the correction.
+    expect(w.get('[data-testid="turn-t1"] p.leading-relaxed').text()).toMatch(/sigmoid colin.*sigmoid colon.*is fine\./)
+  })
+
+  it('keeps the review DOM contract on the corrected highlight', () => {
+    const w = mountWith([corrected()])
+    const mark = w.get('[data-anchor-for="t1:29"]')
+    expect(mark.element.tagName).toBe('MARK')
+    expect(mark.attributes('aria-describedby')).toBe('comment-t1:29')
+    expect(mark.find('del[data-testid="transcript-original"]').exists()).toBe(true)
+  })
+
+  it('still renders the correction once the card switched to a claim (triage.kind stays transcription)', () => {
+    const w = mountWith([corrected({ verdict: 'claim', checkedAs: 'Your sigmoid colon is fine.' })])
+    expect(w.findAll('del[data-testid="transcript-original"]')).toHaveLength(1)
+    expect(w.get('ins[data-testid="transcript-correction"]').text()).toBe('sigmoid colon')
+  })
+
+  it('strikes every run of a split highlight and puts one correction after the last', () => {
+    // A claim over 0..36 splits the transcription span into 29..36 and 36..42.
+    const w = mountWith([thread('t1:0', 'claim', 0, 36), corrected()])
+    const dels = w.findAll('del[data-testid="transcript-original"]')
+    expect(dels.map((d) => d.element.textContent!.replace(/\s*\(.*\)$/, ''))).toEqual(['sigmoid', ' colin'])
+    const ins = w.findAll('ins[data-testid="transcript-correction"]')
+    expect(ins).toHaveLength(1)
+    expect(follows(dels[1]!.element, ins[0]!.element)).toBe(true)
+    expect(w.get('[data-anchor-for="t1:29"]').attributes('aria-describedby')).toBe('comment-t1:29')
+  })
+
+  it('never changes the turn text in the model', () => {
+    const turnsCopy = structuredClone(simple)
+    mountWith([corrected()])
+    expect(simple).toEqual(turnsCopy)
+    expect(simple[0]!.text).toBe(text)
+  })
+
+  it('renders exactly as before without a correction, or for a non-transcription comment', () => {
+    const plain = mountWith([thread('t1:29', 'transcription', 29, 42)])
+    const claimWithCorrection = mountWith([thread('t1:29', 'claim', 29, 42, { correction: 'x' })])
+    for (const w of [plain, claimWithCorrection]) {
+      expect(w.find('del').exists()).toBe(false)
+      expect(w.find('ins').exists()).toBe(false)
+    }
+    expect(plain.get('[data-anchor-for="t1:29"]').html()).toBe(
+      mountWith([thread('t1:29', 'transcription', 29, 42, { correction: null, confirmed: true })])
+        .get('[data-anchor-for="t1:29"]')
+        .html(),
+    )
+  })
+})
+
 describe('TranscriptView review progress', () => {
   it('dims doctor turns not reviewed yet and marks the current one', () => {
     const w = mountReview({ reviewing: true, currentTurnId: 't0007', doneTurnIds: ['t0001', 't0003', 't0005'] })

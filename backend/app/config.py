@@ -29,6 +29,30 @@ class Settings(BaseSettings):
     triage_max_turns: int = 500
     triage_max_turn_chars: int = 5000
 
+    # OpenAI embeddings for the evidence corpus (docs/PRD-corpus-ingest.md). Backend scripts only.
+    openai_vector_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("OPEN_AI_VECTOR_KEY", "openai_vector_key")
+    )
+    embed_model: str = "text-embedding-3-small"
+    embed_dims: int = 1536
+    # Supabase (Postgres + pgvector) for the corpus. The secret key bypasses RLS: backend scripts only, never the
+    # frontend, never logged.
+    supabase_url: str | None = None
+    supabase_secret_key: SecretStr | None = None
+    # A plain Postgres + pgvector with the same migrations (postgresql://user:pass@host:port/db). When set it wins
+    # over Supabase (app/corpus/store.py). Backend only, never logged.
+    database_url: SecretStr | None = None
+
+    # RAG claim checker (docs/PRD-rag-checker.md): OpenAI Responses API for the Luna per-source stance.
+    openai_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPEN_AI_KEY", "openai_key"))
+    checker_model: str = "gpt-6-luna"
+    checker_timeout_s: float = 60  # a reasoning model; 8 passages usually answer in a few seconds
+    check_top_k: int = 8  # passages retrieved per claim (match_chunks k)
+    check_jev_min: float = 0.7  # Jev's probability for Luna's verdict class below this -> low_confidence review
+    # Local BM25 keyword index (app/check/bm25.py, issue #56); built by scripts/build_bm25_index.py. Missing or stale
+    # -> /check falls back to Postgres full-text search (match_chunks).
+    bm25_index_dir: Path = REPO_ROOT / "backend" / ".cache" / "corpus" / "bm25"
+
 
 def get_settings() -> Settings:
     return Settings()
