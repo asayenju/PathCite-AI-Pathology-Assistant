@@ -560,7 +560,8 @@ def build_samples() -> dict[str, object]:
     for sc in checker_tests.SCENARIOS:
         out[f"frontend/public/{sample_path(sc)}"] = render_scenario(sc)
         items.append({"id": sc.id, "title": sc.title, "vendor": sc.vendor, "file": sample_path(sc)})
-    folders.append({"name": name, "slug": slug, "items": items})
+    # Listed first: it opens by default in the Transcripts view, so testers land on it.
+    folders.insert(0, {"name": name, "slug": slug, "items": items})
     out[(SAMPLES_DIR / "index.json").as_posix()] = {"notice": SAMPLES_NOTICE, "folders": folders}
     return out
 

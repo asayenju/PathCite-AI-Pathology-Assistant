@@ -28,7 +28,10 @@ const MESSAGES: Record<string, string> = {
   invalid_request: 'The upload was not recognised. Try again.',
   model_unavailable: 'The model is not loaded on the server. Check the backend logs.',
   internal_error: 'The server hit an error. Try again.',
-  network: "Can't reach the backend. Start it with uvicorn on port 8000.",
+  // A deployed frontend (VITE_API_BASE is a full URL) can't tell people to start uvicorn.
+  network: /^https?:\/\//.test(API_BASE)
+    ? "Can't reach the PathCite server. Check your connection and try again in a moment."
+    : "Can't reach the backend. Start it with uvicorn on port 8000.",
   // Transcript import (POST /transcripts/import). Size and empty-file messages for transcripts live in
   // lib/transcripts.ts, so the image wording above stays correct.
   invalid_json: "The file isn't valid JSON. Export the transcript again as JSON and retry.",

@@ -1,0 +1,8 @@
+# Only what backend/Dockerfile copies (allowlist): keeps the build context small and secrets (.env) out.
+*
+!backend/requirements.txt
+!backend/app
+!backend/scripts
+!model/resnet18_finetuned_v2.pt
+**/__pycache__
+**/.DS_Store
