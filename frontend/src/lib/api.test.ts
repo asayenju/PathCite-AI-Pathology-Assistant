@@ -92,6 +92,10 @@ describe('triage error messages', () => {
     ['check_rate_limited', /rate-limited/],
     ['check_upstream_error', /OpenAI, TypeSafe or Supabase/],
     ['invalid_check_request', /empty or too long/],
+    ['suggest_unavailable', /suggestions aren't available/],
+    ['suggest_rate_limited', /rate-limited/],
+    ['suggest_upstream_error', /Luna/],
+    ['invalid_suggest_request', /empty or too long/],
   ])('%s has its own message', (code, pattern) => {
     expect(MESSAGE_CODES).toContain(code)
     expect(messageFor(code)).toMatch(pattern)
