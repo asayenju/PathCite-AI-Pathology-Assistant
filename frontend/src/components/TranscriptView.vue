@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Check, CircleHelp, LoaderCircle, Plus, Quote, X } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, watch, type FunctionalComponent } from 'vue'
+import { Check, CircleHelp, LoaderCircle, Plus, Quote, Scale, SearchX, X } from 'lucide-vue-next'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ReviewThread } from '@/composables/useTranscriptReview'
 import { splitSegments, type Segment, type SegmentRange, type SplitResult } from '@/lib/segments'
@@ -14,6 +14,10 @@ import type { ReviewVerdict, Role, TranscriptTurn } from '@/types'
  * highlights each comment's span. DOM contract for the review margin: the first run of a comment's span carries
  * `data-anchor-for="<id>"`, every highlight carries `data-comment-ids`, and highlights with an issue point at
  * their card with `aria-describedby="comment-<id>"`.
+ *
+ * A transcription comment whose correction went through is shown as the original in `<del>` (inside the highlight,
+ * so the contract above holds) followed by `<ins>` with the correction. Display only: the turn text and the comment
+ * offsets never change.
  */
 const props = withDefaults(
   defineProps<{
@@ -65,6 +69,17 @@ const MARK_STYLES: Record<ReviewVerdict, { open: string; stacked: string; faded:
     stacked: 'border-b border-moss/50 bg-moss/10',
     faded: 'border-b border-moss/25 bg-transparent',
   },
+  // Only reachable from a source that sends them as a comment verdict; checked claims keep the claim highlight.
+  unverified: {
+    open: 'border-b-2 border-quiet bg-quiet/10',
+    stacked: 'border-b-2 border-quiet bg-quiet/25',
+    faded: 'border-b-2 border-quiet/30 bg-quiet/5',
+  },
+  disputed: {
+    open: 'border-b-2 border-ink bg-ink/10',
+    stacked: 'border-b-2 border-ink bg-ink/25',
+    faded: 'border-b-2 border-ink/30 bg-ink/5',
+  },
   // Jev triage: claims in hematoxylin blue; possible transcription errors only get a dashed underline (and a ?).
   claim: {
     open: 'border-b-2 border-hema bg-hema/15',
@@ -82,6 +97,8 @@ const VERDICT_ICONS: Record<ReviewVerdict, typeof X> = {
   inaccurate: X,
   incomplete: Plus,
   accurate: Check,
+  unverified: SearchX,
+  disputed: Scale,
   claim: Quote,
   transcription: CircleHelp,
 }
@@ -89,6 +106,8 @@ const VERDICT_ICON_COLOURS: Record<ReviewVerdict, string> = {
   inaccurate: 'text-eosin',
   incomplete: 'text-amber',
   accurate: 'text-moss',
+  unverified: 'text-quiet',
+  disputed: 'text-ink',
   claim: 'text-hema',
   transcription: 'text-ink',
 }
@@ -97,6 +116,8 @@ const VERDICT_LABELS: Record<ReviewVerdict, string> = {
   inaccurate: 'inaccurate statement',
   incomplete: 'incomplete statement',
   accurate: 'accurate statement',
+  unverified: 'statement not verified',
+  disputed: 'statement the sources disagree on',
   claim: 'claim',
   transcription: 'possible transcription error',
 }
@@ -169,6 +190,18 @@ function splitLastWord(text: string): [string, string] {
 
 const endingAt = (turn: TranscriptTurn, run: Segment) =>
   commentsOf(run).filter((c) => Math.min(c.end ?? 0, turn.text.length) === run.end)
+
+/** A comment Jev first flagged as a possible transcription error (its verdict may since be `claim`) with a correction. */
+const isCorrected = (c: ReviewThread) => c.triage?.kind === 'transcription' && c.correction !== null
+
+/** True when the run's text is part of a corrected transcription span, so it is struck through. */
+const struckThrough = (run: Segment) => commentsOf(run).some(isCorrected)
+
+/** Corrected comments whose span ends at this run: their correction goes right after it. */
+const correctionsEndingAt = (turn: TranscriptTurn, run: Segment) => endingAt(turn, run).filter(isCorrected)
+
+/** Renders its slot without a wrapper, so a run that isn't struck through keeps exactly its old DOM. */
+const Passthrough: FunctionalComponent = (_, { slots }) => slots.default?.()
 
 function markAttrs(run: Segment): Record<string, string | number> {
   const attrs: Record<string, string | number> = { 'data-comment-ids': run.commentIds.join(' ') }
@@ -292,7 +325,10 @@ const liveMessage = computed(() => {
                   :data-anchor-for="extra.id"
                   aria-hidden="true"
                 ></span>
-                <Tooltip v-if="run.lowConfidence !== null">
+                <component
+                  :is="struckThrough(run) ? 'del' : Passthrough"
+                  v-bind="struckThrough(run) ? { class: 'text-quiet line-through', 'data-testid': 'transcript-original' } : {}"
+                ><Tooltip v-if="run.lowConfidence !== null">
                   <TooltipTrigger as-child>
                     <span
                       tabindex="0"
@@ -329,8 +365,15 @@ const liveMessage = computed(() => {
                     :class="VERDICT_ICON_COLOURS[c.verdict]"
                     :stroke-width="3"
                     data-testid="verdict-icon" /><span class="sr-only"> ({{ VERDICT_LABELS[c.verdict] }})</span></template
-                ></template>
+                ></template></component
+                >
               </component>
+              <template v-for="c in correctionsEndingAt(turn, run)" :key="`fix-${c.id}`"
+                ><span class="sr-only"> corrected to </span
+                ><ins class="ml-1 font-medium text-ink no-underline" data-testid="transcript-correction">{{
+                  c.correction
+                }}</ins></template
+              >
             </template>
           </p>
         </li>
