@@ -98,7 +98,7 @@ This replaces the hand-written mock as the Review source for every transcript, u
   - A transcription card has `confirm()` and `correct(text)`:
     - **Yes** turns the span into its `base_kind`. A claim goes to the checker; small talk is resolved.
     - **No** opens a text box. The typed text goes to `/api/triage/span`. If it's a claim, the card shows "Checked as: '…'" and goes to the checker; otherwise it is resolved.
-    - The transcript text is never edited.
+    - The stored transcript text is never edited; corrections are shown inline (see "Luna suggestion" below).
   - Disagree stays, because "this isn't a claim" is useful eval data. Reply is hidden on triage cards, because Jev can't write answers.
   - The export adds `kind`, `p_claim`, `p_asr`, the Yes/No answer, the correction text and the Jev `model`.
 - **UI**:
@@ -113,6 +113,17 @@ This replaces the hand-written mock as the Review source for every transcript, u
 - **Planted transcription errors.** One per scenario, in a doctor line, with the `intended` word, and low confidence wherever the vendor format has confidences. Examples: "colin" for colon, "breast low" for Breslow, "glee son" for Gleason. OpenAI diarized has no confidences, so those samples test text-only detection.
 - **Triage gold labels.** Every doctor sentence gets `skip | claim | transcription`. Keyed spans are claims, and unkeyed fact sentences such as "Staging tells us how deep the tumor goes…" are listed as claims explicitly. The labels are written to `backend/evals/triage/keys/<id>.json`, outside `public/`.
 - The three mock files' quotes are updated so the mock tests still pass. The "synthetic, needs pathologist review" notice stays.
+
+## Luna suggestion (added later)
+
+Spec: `docs/superpowers/specs/2026-11-28-transcription-suggestion-design.md`.
+
+- Every `transcription` comment asks `POST /triage/suggest` (`app/triage/suggest.py`; GPT-6 Luna, `CHECKER_MODEL`) for the most likely intended wording, changing as few words as possible ("breast low" → "Breslow"). Body `{turn_id, quote, context}`: the flagged sentence and up to 2 previous doctor turns, same limits as `/check`. Nothing is logged.
+- The frontend (`lib/transcriptionSuggester.ts`) runs at most 4 at once; queued ones abort without starting, and Clear / a new import / Edit roles abort them all.
+- The card offers **Use suggestion** (sent through the same `/triage/span` path as a typed correction), **Yes, it's correct** and **No, type it** (prefilled). A suggestion equal to the quote counts as "correct as written". A failed suggestion shows "No suggestion available" and the card works as before. Luna never applies a correction by itself.
+- The stored text and offsets never change; an accepted correction is shown inline, the original in `<del>` and the correction in `<ins>`.
+- The export adds `luna_suggestion`, `luna_suggestion_changed`, `luna_suggestion_reason` and `correction_source` (`luna` when the suggestion is submitted unedited, `user` otherwise).
+- The review label becomes "Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev. Possible transcription errors get a suggested correction from OpenAI."
 
 ## Edge cases
 - **Turns with nothing to send:** empty turns, filler-only turns, and turns where every span is skipped locally make no Jev call but still emit `turn_started` and `turn_done`.
