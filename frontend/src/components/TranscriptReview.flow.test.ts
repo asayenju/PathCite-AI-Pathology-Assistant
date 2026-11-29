@@ -515,12 +515,26 @@ describe('Transcripts view: Jev review', () => {
     await settle()
     const c = card(w, COLIN_ID)
     expect(c.attributes('data-status')).toBe('resolved')
-    expect(c.get('[data-testid="comment-status"]').text()).toBe('Not a claim')
+    expect(c.get('[data-testid="transcription-answered"]').text()).toBe('✓ Confirmed as transcribed · Not a claim')
     expect(document.activeElement).toBe(c.element)
     expect(triageCounts(w)).toBe('2 claims · 0 open transcription checks · 2 skipped spans')
     // The transcript text itself is never edited.
     expect(w.get('[data-testid="turn-t0005"]').text()).toContain('colin')
     expect(w.get('[data-testid="turn-t0005"]').text()).not.toContain('sigmoid colon')
+
+    // Undo (not Reopen) asks the question again and keeps focus on the card.
+    expect(c.find('[data-testid="reopen"]').exists()).toBe(false)
+    const undo = c.get('[data-testid="undo-answer"]')
+    expect(undo.attributes('aria-label')).toBe('Undo answer')
+    ;(undo.element as HTMLElement).focus()
+    await undo.trigger('click')
+    await settle()
+    const again = card(w, COLIN_ID)
+    expect(again.attributes('data-status')).toBe('open')
+    expect(again.get('[data-testid="transcription-question"]').text()).toBe('Is this correct?')
+    expect(again.find('[data-testid="transcription-yes"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(again.element)
+    expect(triageCounts(w)).toBe('2 claims · 1 open transcription check · 2 skipped spans')
   })
 
   it('No → "What was said?" → Submit: pending, then a claim checked as the typed text', async () => {
@@ -575,6 +589,18 @@ describe('Transcripts view: Jev review', () => {
       quote: typed,
       context: [turnText('t0001'), turnText('t0003')],
     })
+
+    // The claim keeps Resolve / Disagree, and Undo puts the transcription question back.
+    const claimCard = card(w, COLIN_ID)
+    expect(claimCard.find('[data-testid="resolve"]').exists()).toBe(true)
+    await claimCard.get('[data-testid="undo-answer"]').trigger('click')
+    await settle()
+    const again = card(w, COLIN_ID)
+    expect(again.get('[data-testid="comment-verdict"]').text()).toBe('Possible transcription error')
+    expect(again.find('[data-testid="claim-check"]').exists()).toBe(false)
+    expect(again.get('[data-testid="transcription-question"]').text()).toBe('Is this correct?')
+    expect(document.activeElement).toBe(again.element)
+    expect(triageCounts(w)).toBe('2 claims · 1 open transcription check · 2 skipped spans')
   })
 
   it('a correction that is small talk resolves the card with the correction shown', async () => {
@@ -588,8 +614,9 @@ describe('Transcripts view: Jev review', () => {
     await card(w, COLIN_ID).get('[data-testid="correction-form"]').trigger('submit')
     await settle()
     const c = card(w, COLIN_ID)
-    expect(c.get('[data-testid="comment-status"]').text()).toBe('Not a claim')
-    expect(c.get('[data-testid="comment-correction"]').text()).toBe('Correction: “colon”')
+    expect(c.get('[data-testid="transcription-answered"]').text()).toBe('✓ Corrected to “colon” · Not a claim')
+    expect(c.find('[data-testid="reopen"]').exists()).toBe(false)
+    expect(c.get('[data-testid="undo-answer"]').attributes('aria-label')).toBe('Undo correction')
   })
 
   it('a failed correction shows the error and the card stays answerable', async () => {

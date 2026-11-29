@@ -52,44 +52,56 @@ const ROLE_STYLES: Record<Role | 'none', { border: string; badge: string }> = {
   none: { border: 'border-l-frost border-dashed', badge: 'border border-dashed border-quiet text-quiet' },
 }
 
-/** Highlight per verdict: open, stacked (two or more comments overlap), faded (resolved or disagreed). */
-const MARK_STYLES: Record<ReviewVerdict, { open: string; stacked: string; faded: string }> = {
+/**
+ * Highlight per verdict: open, stacked (two or more comments overlap), faded (resolved or disagreed), and active
+ * (the selected comment). Every style sets a background, so the browser's default yellow `mark` never shows. Active
+ * is a stronger tint with a solid underline instead of a ring: a sentence split into several runs then reads as one
+ * continuous highlight, and nothing spills onto neighbouring words or lines.
+ */
+const MARK_STYLES: Record<ReviewVerdict, { open: string; stacked: string; faded: string; active: string }> = {
   inaccurate: {
     open: 'border-b-2 border-eosin bg-eosin/15',
     stacked: 'border-b-2 border-eosin bg-eosin/30',
     faded: 'border-b-2 border-eosin/30 bg-eosin/5',
+    active: 'border-b-2 border-solid border-eosin bg-eosin/30',
   },
   incomplete: {
     open: 'border-b-2 border-amber bg-amber/15',
     stacked: 'border-b-2 border-amber bg-amber/30',
     faded: 'border-b-2 border-amber/30 bg-amber/5',
+    active: 'border-b-2 border-solid border-amber bg-amber/30',
   },
   accurate: {
     open: 'border-b border-moss/50 bg-transparent',
     stacked: 'border-b border-moss/50 bg-moss/10',
     faded: 'border-b border-moss/25 bg-transparent',
+    active: 'border-b-2 border-solid border-moss bg-moss/20',
   },
   // Only reachable from a source that sends them as a comment verdict; checked claims keep the claim highlight.
   unverified: {
     open: 'border-b-2 border-quiet bg-quiet/10',
     stacked: 'border-b-2 border-quiet bg-quiet/25',
     faded: 'border-b-2 border-quiet/30 bg-quiet/5',
+    active: 'border-b-2 border-solid border-quiet bg-quiet/25',
   },
   disputed: {
     open: 'border-b-2 border-ink bg-ink/10',
     stacked: 'border-b-2 border-ink bg-ink/25',
     faded: 'border-b-2 border-ink/30 bg-ink/5',
+    active: 'border-b-2 border-solid border-ink bg-ink/25',
   },
   // Jev triage: claims in hematoxylin blue; possible transcription errors only get a dashed underline (and a ?).
   claim: {
     open: 'border-b-2 border-hema bg-hema/15',
     stacked: 'border-b-2 border-hema bg-hema/30',
     faded: 'border-b-2 border-hema/30 bg-hema/5',
+    active: 'border-b-2 border-solid border-hema bg-hema/30',
   },
   transcription: {
-    open: 'border-b-2 border-dashed border-ink',
+    open: 'border-b-2 border-dashed border-ink bg-transparent',
     stacked: 'border-b-2 border-dashed border-ink bg-ink/10',
-    faded: 'border-b-2 border-dashed border-ink/30',
+    faded: 'border-b-2 border-dashed border-ink/30 bg-transparent',
+    active: 'border-b-2 border-solid border-ink bg-ink/10',
   },
 }
 
@@ -219,13 +231,18 @@ function markClass(run: Segment): string[] {
   const primary = targetOf(run) ?? commentsOf(run)[0]
   if (!primary) return []
   const styles = MARK_STYLES[primary.verdict]
-  const tint = primary.status !== 'open' ? styles.faded : run.commentIds.length > 1 ? styles.stacked : styles.open
-  const classes = ['rounded-[2px] text-inherit transition-colors duration-300', tint]
+  const active = props.activeCommentId !== null && run.commentIds.includes(props.activeCommentId)
+  const tint = active
+    ? styles.active
+    : primary.status !== 'open'
+      ? styles.faded
+      : run.commentIds.length > 1
+        ? styles.stacked
+        : styles.open
+  // No rounded corners when active, so adjacent runs join into one highlight instead of separate boxes.
+  const classes = ['text-inherit transition-colors duration-300', active ? 'rounded-none' : 'rounded-[2px]', tint]
   if (run.commentIds.some((id) => fresh.value.has(id))) classes.push('review-mark-in')
   if (targetOf(run)) classes.push('cursor-pointer')
-  if (props.activeCommentId && run.commentIds.includes(props.activeCommentId)) {
-    classes.push('ring-2 ring-ink ring-offset-1 ring-offset-glass')
-  }
   return classes
 }
 
@@ -332,7 +349,12 @@ const liveMessage = computed(() => {
                   <TooltipTrigger as-child>
                     <span
                       tabindex="0"
-                      class="underline decoration-dotted decoration-2 underline-offset-4"
+                      class="underline decoration-dotted"
+                      :class="
+                        run.commentIds.length
+                          ? 'decoration-1 underline-offset-2'
+                          : 'decoration-2 underline-offset-4'
+                      "
                       data-testid="low-confidence-word"
                       >{{ run.text
                       }}<span v-if="run.wordBoundaryAfter" class="sr-only">

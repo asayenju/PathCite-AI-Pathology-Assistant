@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue'
-import { Check, RotateCcw, ThumbsDown } from 'lucide-vue-next'
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import { Check, RotateCcw, ThumbsDown, Undo2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import type { ReviewThread } from '@/composables/useTranscriptReview'
 
@@ -8,12 +8,16 @@ import type { ReviewThread } from '@/composables/useTranscriptReview'
  * Resolve / Disagree controls for an open comment, Reopen for a resolved or disagreed one. Presentational: it
  * emits and the host calls useTranscriptReview's resolve / disagree / reopen. The disagree reason is emitted as
  * typed (the composable trims it, blank becomes null). Clicks stop here so they don't also activate the card.
+ *
+ * An answered transcription card (Yes, or a correction, whether it ended "Not a claim" or became a claim) shows Undo
+ * instead of Reopen: it emits `undo` and the host calls undoTranscriptionAnswer, which asks the question again.
  */
 const props = defineProps<{ comment: ReviewThread }>()
 
 const emit = defineEmits<{
   resolve: []
   reopen: []
+  undo: []
   disagree: [reason: string | null]
 }>()
 
@@ -22,6 +26,10 @@ const reason = ref('')
 const reasonEl = ref<HTMLTextAreaElement | null>(null)
 const disagreeButton = ref<{ $el: HTMLElement } | null>(null)
 const reasonId = `disagree-reason-${useId()}`
+
+/** Jev flagged it as a possible transcription error and the doctor has answered. */
+const undoable = computed(() => props.comment.triage?.kind === 'transcription' && props.comment.confirmed !== null)
+const undoLabel = computed(() => (props.comment.correction ? 'Undo correction' : 'Undo answer'))
 
 async function openForm() {
   disagreeing.value = true
@@ -107,7 +115,19 @@ watch(
     </template>
 
     <Button
-      v-else
+      v-if="undoable && !disagreeing"
+      type="button"
+      :size="comment.status === 'open' ? 'sm' : 'xs'"
+      variant="outline"
+      :aria-label="undoLabel"
+      data-testid="undo-answer"
+      @click="emit('undo')"
+    >
+      <Undo2 aria-hidden="true" />
+      Undo
+    </Button>
+    <Button
+      v-else-if="comment.status !== 'open'"
       type="button"
       size="xs"
       variant="outline"

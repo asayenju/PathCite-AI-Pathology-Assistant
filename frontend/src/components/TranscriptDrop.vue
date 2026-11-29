@@ -7,7 +7,7 @@ import { useTranscriptImport } from '@/composables/useTranscriptImport'
 import { useTranscriptReview } from '@/composables/useTranscriptReview'
 import { jevReviewSource } from '@/lib/jevReviewSource'
 import { pacedReviewSource } from '@/lib/pacedReviewSource'
-import { prefersReducedMotion } from '@/lib/reviewMotion'
+import { panelTransitionDuration, prefersReducedMotion } from '@/lib/reviewMotion'
 import { JEV_REVIEW_LABEL, downloadJson } from '@/lib/review'
 import { TRANSCRIPT_MIME, findSample } from '@/lib/transcriptSamples'
 import { TRANSCRIPT_ACCEPT } from '@/lib/transcripts'
@@ -73,6 +73,7 @@ const {
   confirmTranscription,
   correctTranscription,
   acceptSuggestion,
+  undoTranscriptionAnswer,
   nextIssue,
   prevIssue,
   exportReview,
@@ -150,6 +151,12 @@ async function onCorrect(id: string, text: string) {
   await afterCorrection(id, correctTranscription(id, text))
 }
 
+/** Undo on an answered transcription card: the question comes back and focus stays on the card. */
+function onUndoAnswer(id: string) {
+  undoTranscriptionAnswer(id)
+  void keepFocusOnCard(id)
+}
+
 async function onAcceptSuggestion(id: string) {
   await afterCorrection(id, acceptSuggestion(id), true)
 }
@@ -178,14 +185,19 @@ function onExport() {
   downloadJson(filename, data)
 }
 
+/** Counts loads: the transcript panel is keyed by it, so every new transcript enters afresh (fade and slide up). */
+const loadCount = ref(0)
+
 // Every way the transcript can change goes through these, so a review never outlives its transcript.
 function loadFile(file: File) {
   discardReview()
+  loadCount.value++
   readFile(file)
 }
 
 function loadSample(chosen: TranscriptSample) {
   discardReview()
+  loadCount.value++
   readSample(chosen)
 }
 
@@ -276,9 +288,20 @@ function onPick(event: Event) {
 
       <!-- Streaming review content has its own status line; announcing every card here would be noise. -->
       <div :aria-live="reviewing ? 'off' : 'polite'" :aria-busy="status === 'loading'">
+        <!--
+          A new transcript fades and slides in (its blocks staggered by data-panel-step); the one it replaces, or the
+          drop zone, fades out first. Keyed per load. Classes and timings: style.css and lib/reviewMotion.ts.
+        -->
+        <Transition
+          mode="out-in"
+          enter-active-class="transcript-panel-enter-active"
+          leave-active-class="transcript-panel-leave-active"
+          :duration="panelTransitionDuration()"
+        >
         <!-- Review: summary (with warnings), speaker roles, then the turn-by-turn view. -->
         <div
           v-if="transcript && status === 'review'"
+          :key="`transcript-${loadCount}`"
           data-testid="transcript-review"
           class="space-y-8 rounded-glass transition-shadow"
           :class="overReview && 'shadow-[0_0_0_2px_var(--color-ink)]'"
@@ -291,9 +314,9 @@ function onPick(event: Event) {
             Synthetic sample: {{ sample.title }}. {{ manifest?.notice }}
           </p>
           <TranscriptSummary :transcript="transcript" :file-name="fileName" />
-          <SpeakerRoles :speakers="transcript.speakers" :roles="roles" @set-role="onSetRole" />
+          <SpeakerRoles :speakers="transcript.speakers" :roles="roles" data-panel-step="1" @set-role="onSetRole" />
 
-          <div class="flex flex-wrap items-center gap-3" data-testid="review-start">
+          <div class="flex flex-wrap items-center gap-3" data-testid="review-start" data-panel-step="1">
             <Button
               size="sm"
               :disabled="!canReview"
@@ -315,6 +338,7 @@ function onPick(event: Event) {
             ref="reviewPanel"
             class="review-card-in scroll-mt-4 space-y-4"
             data-testid="transcript-agent-review"
+            data-panel-step="2"
           >
             <ReviewHeader
               :status="reviewStatus"
@@ -362,6 +386,7 @@ function onPick(event: Event) {
                       :comment="comment"
                       @resolve="resolve(comment.id)"
                       @reopen="reopen(comment.id)"
+                      @undo="onUndoAnswer(comment.id)"
                       @disagree="disagree(comment.id, $event)"
                     />
                   </template>
@@ -381,14 +406,14 @@ function onPick(event: Event) {
               </template>
             </TranscriptReviewLayout>
           </div>
-          <TranscriptView v-else :turns="transcript.turns" :roles="roles" />
+          <TranscriptView v-else :turns="transcript.turns" :roles="roles" data-panel-step="2" />
           <!-- Later steps consume the role-tagged turns from here. -->
           <slot name="review" :transcript="transcript" :status="status" :roled-turns="roledTurns" />
           <Button variant="outline" size="sm" @click="clear">Clear transcript</Button>
         </div>
 
         <!-- Idle, loading or error: the drop zone stays available so a new file can replace a bad one. -->
-        <div v-else class="space-y-5">
+        <div v-else key="drop-zone" class="space-y-5">
           <button
             type="button"
             aria-label="Drop zone. Drop a transcript JSON file here, or press Enter to choose a file."
@@ -422,6 +447,7 @@ function onPick(event: Event) {
             </AlertDescription>
           </Alert>
         </div>
+        </Transition>
       </div>
     </section>
   </div>

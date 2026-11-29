@@ -271,7 +271,7 @@ describe('ReviewMargin: Jev transcription cards', () => {
   it('keeps the active card visible, collapsed, right after it was answered and resolved', async () => {
     const w = mountMargin({ comments: [answered], order: ['x'], activeCommentId: 'x' })
     expect(ids(w)).toEqual(['x'])
-    expect(w.get('[data-testid="comment-status"]').text()).toBe('Not a claim')
+    expect(w.get('[data-testid="transcription-answered"]').text()).toBe('✓ Confirmed as transcribed · Not a claim')
     // Once another card (or none) is active it is hidden like any resolved card.
     await w.setProps({ activeCommentId: null })
     expect(ids(w)).toEqual([])
