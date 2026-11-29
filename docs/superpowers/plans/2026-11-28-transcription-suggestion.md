@@ -90,10 +90,10 @@
 - Consumes: Task 2's `TranscriptionSuggester`, `TranscriptionSuggestion`, `defaultSuggester`.
 - Produces (used by Tasks 4–5):
   - `UseTranscriptReviewOptions.suggester?: TranscriptionSuggester` (default `defaultSuggester`)
-  - `ReviewThread` gains `suggestion: TranscriptionSuggestion | null`, `suggestionStatus: 'loading' | 'ready' | 'failed' | null` (null for non-transcription comments), `correctionSource: 'luna' | 'user' | null`; all added to `EMPTY_TRIAGE_STATE` as null.
-  - `correctTranscription(id, text)` unchanged signature; sets `correctionSource = 'luna'` when `text.trim() === suggestion.text.trim()` and `suggestion.changed`, else `'user'`.
-  - `acceptSuggestion(id: string): Promise<void>` → `correctTranscription(id, suggestion.text)`; no-op unless the suggestion is `ready` and `changed`.
-  - Export comment gains `suggestion: string | null`, `suggestion_changed: boolean | null`, `suggestion_reason: string | null`, `correction_source: 'luna' | 'user' | null`.
+  - `ReviewThread` gains `lunaSuggestion: TranscriptionSuggestion | null` (`suggestion` is already the fact-check comment's string field), `suggestionStatus: 'loading' | 'ready' | 'failed' | null` (null for non-transcription comments), `correctionSource: 'luna' | 'user' | null`; all added to `EMPTY_TRIAGE_STATE` as null.
+  - `correctTranscription(id, text)` unchanged signature; sets `correctionSource = 'luna'` when `text.trim() === lunaSuggestion.text.trim()` and `lunaSuggestion.changed`, else `'user'`.
+  - `acceptSuggestion(id: string): Promise<void>` → `correctTranscription(id, lunaSuggestion.text)`; no-op unless the suggestion is `ready` and `changed`.
+  - Export comment keeps its existing `suggestion` (fact-check wording) and gains `luna_suggestion: string | null`, `luna_suggestion_changed: boolean | null`, `luna_suggestion_reason: string | null`, `correction_source: 'luna' | 'user' | null`.
 
 - [ ] **Step 1: Write failing tests** (fake suggester with controllable promises, stub source emitting one `transcription` comment):
   - comment arrives → suggester called once with `{turn_id, quote, context: previousDoctorTurns}`, `suggestionStatus === 'loading'`, then `'ready'` with the suggestion stored.
@@ -103,7 +103,7 @@
   - suggestion resolving after `confirmTranscription` → stored, `confirmed` stays `true`, status unchanged.
   - `reset()` (and `start()` of a new review) while loading → signal aborted; a late resolve does not write into any comment.
   - claim comments never call the suggester.
-  - export contains the four new fields with the stored values (nulls when no suggestion).
+  - export contains the four new `luna_suggestion*`/`correction_source` fields with the stored values (nulls when no suggestion).
 - [ ] **Step 2: Run** `cd frontend && npx vitest run src/composables/useTranscriptReview.suggest.test.ts` → FAIL.
 - [ ] **Step 3: Implement**: start the request in `apply()`'s `'comment'` case when `event.comment.verdict === 'transcription'`; keep controllers in a `suggestionControllers` map aborted by `reset()`/`start()` like `correctionControllers`; settle only if the controller is still current.
 - [ ] **Step 4: Run** the new file and `npx vitest run src/composables` → PASS; `npm run type-check` → clean.
@@ -116,7 +116,7 @@
 - Test: `frontend/src/components/TranscriptionAnswer.test.ts`, `frontend/src/lib/review.test.ts` (label)
 
 **Interfaces:**
-- Consumes: Task 3's `suggestion`, `suggestionStatus`, `acceptSuggestion`.
+- Consumes: Task 3's `lunaSuggestion`, `suggestionStatus`, `acceptSuggestion`.
 - Produces: `TranscriptionAnswer` emits `accept-suggestion` (no payload) in addition to `confirm` and `correct`.
 
 - [ ] **Step 1: Write failing tests** (exact copy):

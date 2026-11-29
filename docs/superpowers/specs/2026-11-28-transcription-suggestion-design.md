@@ -47,7 +47,7 @@ The user picked A.
 
 **Frontend:**
 - `useTranscriptReview.ts`: when a `transcription` span arrives, request a suggestion (at most 4 in flight, aborted on
-  Clear / new import / Edit roles, like checks). Comment gains `suggestion: {text, changed, reason} | null`,
+  Clear / new import / Edit roles, like checks). Comment gains `lunaSuggestion: {text, changed, reason, model} | null` (`suggestion` is already the fact-check wording),
   `suggestionStatus: 'loading' | 'ready' | 'failed'`, and on answer `correctionSource: 'luna' | 'user'`.
 - Card (`TranscriptionAnswer.vue`):
   - Loading: "Luna is suggesting a correction…" (Yes/No still usable).
@@ -58,7 +58,7 @@ The user picked A.
   - Failed: the card works exactly as today, with a quiet "No suggestion available".
 - Transcript view: once corrected, the highlighted sentence shows the corrected wording with the original struck
   through next to it (display only; stored text and offsets unchanged).
-- Export: adds `suggestion`, `suggestion_changed`, `suggestion_reason` and `correction_source`.
+- Export: adds `luna_suggestion`, `luna_suggestion_changed`, `luna_suggestion_reason` and `correction_source`.
 - `JEV_REVIEW_LABEL`: mention that possible transcription errors are also sent to OpenAI for a suggested correction.
 
 **Tests:** backend endpoint with a fake LLM (shape, unchanged case, errors, no logging); composable (auto request,
