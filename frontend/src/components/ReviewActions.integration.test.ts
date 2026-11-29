@@ -292,6 +292,7 @@ describe('review actions on a Jev triage review', () => {
           source: jevReviewSource({ fetchImpl }),
           sourceName: 'jev',
           checker: async () => ({ status: 'not_checked' }),
+          suggester: () => new Promise(() => {}),
           triageSpan: (t, prev, signal) => triageSpan(t, prev, signal, { fetchImpl }),
         })
         const showResolved = ref(false)

@@ -5,6 +5,7 @@ import { JEV_REVIEW_EXPORT_NOTICE, REVIEW_EXPORT_NOTICE } from '@/lib/review'
 import { mockClarify, mockReviewSource } from '@/mocks/review'
 import crcImport from '@/mocks/review/__fixtures__/crc_adenocarcinoma.import.json'
 import { messageFor, PredictError } from '@/lib/api'
+import type { TranscriptionSuggester } from '@/lib/transcriptionSuggester'
 import type {
   CheckedResult,
   CheckResult,
@@ -98,6 +99,9 @@ function manualSource() {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0))
+
+/** A suggester that never answers, so transcription comments don't reach fetch (suggestions have their own tests). */
+const idleSuggester: TranscriptionSuggester = () => new Promise(() => {})
 
 afterEach(() => {
   vi.useRealTimers()
@@ -425,6 +429,10 @@ describe('useTranscriptReview comment actions', () => {
       checked_as: null,
       check_status: null,
       check: null,
+      luna_suggestion: null,
+      luna_suggestion_changed: null,
+      luna_suggestion_reason: null,
+      correction_source: null,
     }
     expect(data).toEqual({
       notice: REVIEW_EXPORT_NOTICE,
@@ -558,7 +566,7 @@ describe('useTranscriptReview triage', () => {
     options: Parameters<typeof useTranscriptReview>[0] = {},
     turns: RoledTurn[] = triageTurns(),
   ) {
-    const r = useTranscriptReview({ source: listSource(events), sourceName: 'jev', ...options })
+    const r = useTranscriptReview({ source: listSource(events), sourceName: 'jev', suggester: idleSuggester, ...options })
     await r.start(turns, { sampleId: 'crc_adenocarcinoma' })
     return r
   }
@@ -639,7 +647,7 @@ describe('useTranscriptReview triage', () => {
   it('a confirmed transcription is checked too, and Stop keeps finished results', async () => {
     const m = manualChecker()
     const src = manualSource()
-    const r = useTranscriptReview({ source: src.source, checker: m.checker })
+    const r = useTranscriptReview({ source: src.source, checker: m.checker, suggester: idleSuggester })
     const done = r.start(triageTurns(), { sampleId: null })
     await src.push({ type: 'comment', comment: triaged('x', 'transcription', 'claim') })
     await src.push({ type: 'comment', comment: triaged('c', 'claim', 'claim') })
@@ -657,7 +665,7 @@ describe('useTranscriptReview triage', () => {
   it('stop aborts running checks; they end as not checked and late answers change nothing', async () => {
     const m = manualChecker()
     const src = manualSource()
-    const r = useTranscriptReview({ source: src.source, checker: m.checker })
+    const r = useTranscriptReview({ source: src.source, checker: m.checker, suggester: idleSuggester })
     const done = r.start(triageTurns(), { sampleId: null })
     await src.push({ type: 'comment', comment: triaged('c', 'claim', 'claim') })
     expect(byId(r, 'c').checkStatus).toBe('checking')
