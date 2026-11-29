@@ -1,4 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import TranscriptDrop from './TranscriptDrop.vue'
 import { SAMPLE_LOAD_ERROR, TRANSCRIPT_MIME } from '@/lib/transcriptSamples'
@@ -300,5 +302,82 @@ describe('TranscriptDrop with sample transcripts', () => {
     await wrapper.findAll('button').find((b) => b.text() === 'Clear transcript')!.trigger('click')
     expect(setItem).not.toHaveBeenCalled()
     setItem.mockRestore()
+  })
+})
+
+describe('TranscriptDrop transcript entrance', () => {
+  const manifest: TranscriptManifest = {
+    notice: 'Synthetic, AI-written sample conversations.',
+    folders: [
+      {
+        name: 'GI',
+        slug: 'gi',
+        items: [
+          { id: 'crc', title: 'Colorectal results', vendor: 'deepgram', file: 'transcripts/gi/crc.json' },
+          { id: 'polyp', title: 'Benign polyp', vendor: 'whisperx', file: 'transcripts/gi/polyp.json' },
+        ],
+      },
+    ],
+  }
+
+  function serve() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/api/transcripts/import'
+          ? new Response(JSON.stringify(imported))
+          : ({ ok: true, status: 200, blob: async () => new Blob(['{}']) } as Response),
+      ),
+    )
+  }
+
+  // Real transitions (test-utils stubs them by default), so the enter classes and the out-in swap can be seen.
+  const mountReal = () => mount(TranscriptDrop, { props: { manifest }, global: { stubs: { transition: false } } })
+  const pick = (w: ReturnType<typeof mountReal>, index: number) => w.findAll('#tfolder-gi button')[index]!.trigger('click')
+  const panel = (w: ReturnType<typeof mountReal>) => w.find('[data-testid="transcript-review"]')
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  it('fades and slides the transcript panel in, with the roles and conversation staggered', async () => {
+    serve()
+    const wrapper = mountReal()
+    await pick(wrapper, 0)
+    await flushPromises()
+    await wait(200) // the drop zone's quick fade-out, then the panel enters
+    await flushPromises()
+
+    const el = panel(wrapper)
+    expect(el.exists()).toBe(true)
+    expect(el.classes()).toContain('transcript-panel-enter-active')
+    expect(wrapper.get('[data-testid="speaker-roles"]').element.closest('[data-panel-step]')!.getAttribute('data-panel-step')).toBe('1')
+    expect(wrapper.get('[data-testid="transcript-view"]').element.closest('[data-panel-step]')!.getAttribute('data-panel-step')).toBe('2')
+    wrapper.unmount()
+  })
+
+  it('remounts the panel when another sample is picked, after the old one has faded out', async () => {
+    serve()
+    const wrapper = mountReal()
+    await pick(wrapper, 0)
+    await flushPromises()
+    await wait(700)
+    await flushPromises()
+    const first = panel(wrapper).element
+    expect(panel(wrapper).classes()).not.toContain('transcript-panel-enter-active')
+
+    await pick(wrapper, 1)
+    await flushPromises()
+    await wait(200)
+    await flushPromises()
+    const second = panel(wrapper)
+    expect(second.exists()).toBe(true)
+    expect(second.element).not.toBe(first)
+    expect(second.classes()).toContain('transcript-panel-enter-active')
+    wrapper.unmount()
+  })
+
+  it('turns the entrance off for reduced motion', () => {
+    const css = readFileSync(resolve(__dirname, '../style.css'), 'utf8')
+    expect(css).toMatch(/@keyframes transcript-panel-in/)
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toContain('.transcript-panel-enter-active')
   })
 })
