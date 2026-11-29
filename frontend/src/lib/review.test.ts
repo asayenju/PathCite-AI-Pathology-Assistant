@@ -100,7 +100,7 @@ describe('downloadJson', () => {
 describe('review labels and notices', () => {
   it('labels a Jev review as triage whose claims are checked with OpenAI and Jev', () => {
     expect(JEV_REVIEW_LABEL).toBe(
-      'Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev.',
+      'Triage by Jev (TypeSafe). Claims are checked against NICE/PubMed/WikiDoc with OpenAI and Jev. Possible transcription errors get a suggested correction from OpenAI.',
     )
   })
 
