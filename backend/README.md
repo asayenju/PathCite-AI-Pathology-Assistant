@@ -265,7 +265,7 @@ An offline pipeline, not part of the API, that stores the cancer evidence the cl
 
 Project `pathcite` on Railway, region US East: a **Postgres** service (Postgres 18 with pgvector 0.8.7) and a **backend** service built from `backend/Dockerfile` (CPU-only torch, build context = repo root so the model weights are included; `.dockerignore` keeps everything else out).
 
-- Backend URL: https://backend-production-05107365.up.railway.app (the frontend's `frontend/.env.production` points at it).
+- Backend URL: https://backend-production-05107365.up.railway.app. The frontend reads it from `VITE_API_BASE` at build time: set it in the frontend host's environment variables, or in a local, gitignored `frontend/.env.production` (see `frontend/.env.example`).
 - Backend variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}` (private network), `OPEN_AI_KEY`, `OPEN_AI_VECTOR_KEY`, `JEV_KEY`, `RAILWAY_DOCKERFILE_PATH=backend/Dockerfile`, and `CORS_ORIGINS` (comma-separated browser origins allowed to call the API; empty means no CORS headers).
 - At start the container builds the BM25 keyword index from the database (`build_bm25_index.py --if-stale`, about 2 s), then runs uvicorn on `$PORT`.
 - Redeploy from the repo root: `railway up --service backend`.
