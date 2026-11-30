@@ -4,6 +4,25 @@ PathCite looks at one small patch of colorectal tissue, stained with H&E, and sa
 
 > **Research use only. Not a medical device and not a diagnosis.** The score is the model's raw softmax output, not the chance of being right. The model has no "not tissue" class, so any image gets one of 9 labels.
 
+## Features
+
+PathCite has two parts: a tissue classifier for H&E patches, and a review tool that fact-checks what a doctor says in a recorded consultation against a cancer evidence corpus.
+
+| Feature | What it does |
+|---|---|
+| **Tissue classification** | A fine-tuned ResNet-18 labels a 224×224 colorectal H&E patch as one of 9 tissue types, with a model score, an "uncertain" flag below 0.70 and all 9 class probabilities. |
+| **Slide bench** | 72 bundled sample slides (8 per class) to click or drag onto a microscope-style stage, or drop your own PNG, JPEG or TIFF (up to 10 MB). |
+| **Transcript import** | Diarized transcripts from Deepgram, AWS Transcribe, WhisperX or OpenAI, with suggested speaker roles you can change. Includes 15 synthetic sample conversations, with the checker test cases listed first. |
+| **Jev triage** | Each doctor sentence is sorted into small talk, a medical claim or a possible transcription error, streamed turn by turn. Content-free filler is skipped without being sent anywhere. |
+| **Transcription fixes** | For a possible transcription error, Luna suggests what was probably said ("breast low" → "Breslow"). You accept it, type your own, or confirm the original. The correction is shown inline with the original struck through, and **Undo** brings the question back. |
+| **Claim fact-checking** | Every medical claim is checked against NICE, PubMed and WikiDoc evidence (9,543 chunks). Luna writes the searches, hybrid search (local BM25 + pgvector) finds passages, Luna judges each source and Jev gives one confidence. Verdicts: accurate, inaccurate, incomplete, not verified or sources disagree. |
+| **Review margin** | Highlights in the transcript are linked to Docs-style cards with the verdict, issue, suggested wording, a "Needs your review" banner and sources grouped by supports / contradicts / unclear. Resolve, disagree, reply, and step through claims with Previous / Next. |
+| **Export** | Download the whole review as JSON: every card, its triage scores, answers, corrections (and whether Luna or you wrote them) and check results. |
+| **Evidence corpus pipeline** | An offline script chunks, dedupes, quality-filters and embeds the corpus, then stores it in Postgres + pgvector (a local database, a hosted one, or Supabase). |
+| **Evals** | Live evals for evidence search (6 variants on 100 claims) and for Jev triage (hard cases, checker transcripts, Cancer-Myth). See [Evals](#evals). |
+| **Privacy** | Images and transcripts are processed in memory and never written to disk or logged. Only doctor-turn text is sent to the model providers. |
+| **Deployable** | The backend ships as a Docker image (CPU-only torch). The frontend is a static Vite build, and browser access is controlled with `CORS_ORIGINS`. |
+
 ## What the model sees
 
 The 9 classes come from the NCT-CRC-HE-100K colorectal histology set. Each patch is 224×224 px at 0.5 µm/px.
