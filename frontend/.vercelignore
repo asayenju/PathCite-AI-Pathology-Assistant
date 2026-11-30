@@ -1,0 +1,3 @@
+# Never upload env files; VITE_API_BASE is set in the Vercel project instead.
+.env*
+!.env.example
