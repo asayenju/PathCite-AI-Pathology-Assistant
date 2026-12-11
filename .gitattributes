@@ -1,0 +1,2 @@
+# Leave notebooks out of GitHub's language stats so the repo shows as Python, not Jupyter Notebook
+*.ipynb linguist-detectable=false
